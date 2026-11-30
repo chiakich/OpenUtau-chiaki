@@ -3,7 +3,7 @@
   "repo": "chiakic/chiaki-diffsinger",
   "revision": "v1.7",
   "asset": "Chiaki.zip",
-  "sha256": "3ab5aef515ce63fa633fe7ad05bc5c62af57b777b0683d756eefce89234db4af",
+  "sha256": "c948c1faad088fad358a7227018a7d096d530cbf86840b53eb606278f9eb8cd9",
   "vocoder": {
     "repo": "chiakic/chiaki-vocoder",
     "revision": "2026.11.1",
