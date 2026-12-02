@@ -431,3 +431,46 @@ jobs:
             - For AI agents: each build has the MCP server and command line inside, as `OpenUtau.Cli` next to the app's executable (macOS: `/Applications/OpenUtau-Chiaki.app/Contents/MacOS/OpenUtau.Cli`). See the README.
             - For Claude Desktop: install the app, then open [OpenUtau-Chiaki.mcpb](${{ env.REPO_URL }}/releases/download/${{ needs.prepare.outputs.tag }}/OpenUtau-Chiaki.mcpb) to add the MCP server.
             - macOS builds are signed and notarized when the signing secrets are configured. If an unsigned build says "This app is damaged", run `xattr -rc "/Applications/OpenUtau-Chiaki.app"`.
+
+  mcp-registry:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.release == 'true' && needs.prepare.outputs.beta != 'true' && needs.prepare.outputs.draft != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.21
+      MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Point server.json at this release's extension
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Hash the uploaded asset itself, since registry clients check it before installing.
+          gh release download "$TAG" --pattern OpenUtau-Chiaki.mcpb --dir mcpb-dl
+          sha="$(sha256sum mcpb-dl/OpenUtau-Chiaki.mcpb | cut -d' ' -f1)"
+          url="$REPO_URL/releases/download/$TAG/OpenUtau-Chiaki.mcpb"
+          jq --arg v "$VERSION" --arg url "$url" --arg sha "$sha" \
+            '.version = $v | .packages[0].identifier = $url | .packages[0].fileSha256 = $sha' \
+            server.json > server.json.new
+          mv server.json.new server.json
+          cat server.json
+
+      - name: Install mcp-publisher
+        shell: bash
+        run: |
+          curl -fsSL -o mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+
+      - name: Publish to the MCP Registry
+        shell: bash
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

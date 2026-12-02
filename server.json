@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.chiakich/openutau-chiaki",
+  "title": "OpenUtau Chiaki",
+  "description": "Write, edit and render singing with OpenUtau Chiaki and its DiffSinger voicebanks.",
+  "repository": {
+    "url": "https://github.com/chiakich/OpenUtau-chiaki",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/chiakich/OpenUtau-chiaki#for-ai-agents",
+  "version": "1.1.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/chiakich/OpenUtau-chiaki/releases/download/v1.1.0/OpenUtau-Chiaki.mcpb",
+      "fileSha256": "69c4913c80c65da729808158d3d9ffacedc2387df843f3cba746acdf09eb3b80",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
