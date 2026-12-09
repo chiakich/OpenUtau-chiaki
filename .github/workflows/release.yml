@@ -351,6 +351,8 @@ jobs:
       - name: Create tar.gz (Linux)
         if: matrix.arch.os == 'linux'
         run: |
+          # Agents in a sandbox often reach GitHub but not the docs elsewhere, so the guide travels with the build
+          cp OpenUtau.Cli/README-agents.md bin/${{ matrix.arch.name }}/README-agents.md
           tar -czf OpenUtau-Chiaki-${{ matrix.arch.name }}.tar.gz -C bin/${{ matrix.arch.name }} .
 
       - name: Install LinuxDeploy
