@@ -1,15 +1,16 @@
 # Rendering CHiAKi from a Linux sandbox
 
-For AI agents in a Linux code sandbox (no GUI, CPU only). The Linux build of OpenUtau-Chiaki already has `OpenUtau.Cli` and the CHiAKi voicebank inside, so there is nothing else to install. Render through it rather than running the voicebank's ONNX models yourself: a hand-written DiffSinger pipeline easily misses the phonemizer, the pitch and variance models or the voicebank's own corrections, and the voice comes out rough.
+For AI agents in a Linux code sandbox (no GUI, CPU only). The command-line package of OpenUtau-Chiaki has `OpenUtau.Cli` and the CHiAKi voicebank inside, so there is nothing else to install. Render through it rather than running the voicebank's ONNX models yourself: a hand-written DiffSinger pipeline easily misses the phonemizer, the pitch and variance models or the voicebank's own corrections, and the voice comes out rough.
 
 ## Get it
 
 ```sh
-curl -fL -o openutau-chiaki.tar.gz https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-linux-x64.tar.gz
+curl -fL -o openutau-chiaki.tar.gz https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-cli-linux-x64.tar.gz
 mkdir -p ou && tar -xzf openutau-chiaki.tar.gz -C ou
 ou/OpenUtau.Cli phonemizers --singer ou/Singers/Chiaki
 ```
 
+- `OpenUtau-Chiaki-cli-linux-x64.tar.gz` is the command line alone (CPU only, without the app's GUI), about two thirds the size of the full app. Releases before it was added have only `OpenUtau-Chiaki-linux-x64.tar.gz`, the full app, which works the same way. On ARM64, use `OpenUtau-Chiaki-cli-linux-arm64.tar.gz`.
 - To pin a version, use `releases/download/<tag>/` instead of `releases/latest/download/`. Each asset's SHA-256 is on its release page, and in the `digest` field of `https://api.github.com/repos/chiakich/OpenUtau-chiaki/releases/tags/<tag>`.
 - Only GitHub is needed. Hugging Face and chiaki.ch, which a sandbox may block, are not.
 - With no NVIDIA GPU it renders on the CPU. That is expected, not an error.
