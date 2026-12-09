@@ -1,6 +1,6 @@
 # OpenUtau Chiaki
 
-[CHiAKi (千亞紀)](https://chiaki.ch/en/character/chiaki) is a free, multilingual DiffSinger voicebank for OpenUtau, built from the voice of Suzukaze Chiaki. She sings in 28 languages, strongest in Japanese, English and Chinese, and the songs you make with her can be used commercially.
+[CHiAKi (千亞紀)](https://chiaki.ch/en/character/chiaki) is a free, multilingual DiffSinger voicebank for OpenUtau, built from the voice of Suzukaze Chiaki. She sings in 28 languages; Japanese, English and Chinese are her main languages. Songs you make with her can be used commercially.
 
 This repo is a build of [OpenUtau Lunai](https://github.com/keirokeer/OpenUtau-lunai) with CHiAKi bundled, so you can install one app and start singing.
 
