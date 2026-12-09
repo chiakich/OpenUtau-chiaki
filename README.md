@@ -6,9 +6,11 @@ This repo is a build of [OpenUtau Lunai](https://github.com/keirokeer/OpenUtau-l
 
 It also comes with an [MCP server](#for-ai-agents), so an AI agent such as Claude can write, edit and render a song with any DiffSinger voicebank, on its own or in the project you have open in the app.
 
+**AI agent in a Linux sandbox?** Download `OpenUtau-Chiaki-linux-x64.tar.gz` and follow the [sandbox guide](OpenUtau.Cli/README-agents.md). It renders on the CPU and needs only GitHub.
+
 ## Download
 
-- **App with CHiAKi built in**: [Windows](https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-win-x64-Setup.exe), [macOS (Apple Silicon)](https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-osx-arm64.dmg), other platforms on the [releases page](https://github.com/chiakich/OpenUtau-chiaki/releases/latest).
+- **App with CHiAKi built in**: [Windows](https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-win-x64-Setup.exe), [macOS (Apple Silicon)](https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-osx-arm64.dmg), [Linux x64](https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-linux-x64.tar.gz), other platforms on the [releases page](https://github.com/chiakich/OpenUtau-chiaki/releases/latest).
 - **Voicebank only**, for an existing OpenUtau: [Chiaki.zip](https://huggingface.co/chiakic/chiaki-diffsinger/resolve/main/Chiaki.zip) on [Hugging Face](https://huggingface.co/chiakic/chiaki-diffsinger). Drag it into OpenUtau and pick the DiffSinger phonemizer for your language. Every version is tagged there.
 - Demos in every language, the terms of use and the character profile: [English](https://chiaki.ch/en/character/chiaki) · [中文](https://chiaki.ch/character/chiaki) · [日本語](https://chiaki.ch/ja/character/chiaki).
 
@@ -50,7 +52,7 @@ The build copies `Singers/` next to the executable. To bundle a new voicebank, u
 
 `OpenUtau.Cli` is OpenUtau without the window. As a [Model Context Protocol](https://modelcontextprotocol.io) server it gives an agent tools to start a project, add and edit notes and lyrics, pick a singer and phonemizer, draw curves, load the singer's own pitch, render to wav and save. It runs the same code as the app, so what the agent hears is what the app would sing.
 
-Releases after v1.0.1 carry it inside the app, as `OpenUtau.Cli` next to the app's own executable, so there is nothing else to install. Add it to the agent's MCP configuration:
+Releases after v1.0.1 carry it inside the app, as `OpenUtau.Cli` next to the app's own executable, so there is nothing else to install. In a Linux sandbox with no GUI, see the [sandbox guide](OpenUtau.Cli/README-agents.md): download, a Chinese example, and the settings for a clean render. Add it to the agent's MCP configuration:
 
 ```json
 {"mcpServers": {"openutau-chiaki": {

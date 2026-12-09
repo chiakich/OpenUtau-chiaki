@@ -41,7 +41,9 @@ namespace OpenUtau.Core.Util {
 
                 return major >= 12;
             } catch (DllNotFoundException ex) {
-                Log.Error($"[CUDA DETECTOR] libcuda.so not found: {ex.Message}");
+                // The normal case on machines without an NVIDIA GPU; an error here reads as a failed render to CLI callers
+                Log.Information("[CUDA DETECTOR] No CUDA driver (libcuda.so); using CPU");
+                Log.Debug($"[CUDA DETECTOR] {ex.Message}");
                 return false;
             } catch (Exception ex) {
                 Log.Error($"[CUDA DETECTOR] Exception in IsCudaAvailable: {ex}");
@@ -58,7 +60,8 @@ namespace OpenUtau.Core.Util {
 
                 return major >= 9;
             } catch (DllNotFoundException ex) {
-                Log.Error($"[CUDA DETECTOR] libcudnn.so not found: {ex.Message}");
+                Log.Warning("[CUDA DETECTOR] CUDA driver found but no cuDNN (libcudnn.so); using CPU");
+                Log.Debug($"[CUDA DETECTOR] {ex.Message}");
                 return false;
             } catch (Exception ex) {
                 Log.Error($"[CUDA DETECTOR] Exception in IsCuDnnAvailable: {ex}");

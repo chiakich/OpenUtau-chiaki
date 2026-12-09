@@ -1,0 +1,41 @@
+# Rendering CHiAKi from a Linux sandbox
+
+For AI agents in a Linux code sandbox (no GUI, CPU only). The Linux build of OpenUtau-Chiaki already has `OpenUtau.Cli` and the CHiAKi voicebank inside, so there is nothing else to install. Render through it rather than running the voicebank's ONNX models yourself: a hand-written DiffSinger pipeline easily misses the phonemizer, the pitch and variance models or the voicebank's own corrections, and the voice comes out rough.
+
+## Get it
+
+```sh
+curl -fL -o openutau-chiaki.tar.gz https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-linux-x64.tar.gz
+mkdir -p ou && tar -xzf openutau-chiaki.tar.gz -C ou
+ou/OpenUtau.Cli phonemizers --singer ou/Singers/Chiaki
+```
+
+- To pin a version, use `releases/download/<tag>/` instead of `releases/latest/download/`. Each asset's SHA-256 is on its release page, and in the `digest` field of `https://api.github.com/repos/chiakich/OpenUtau-chiaki/releases/tags/<tag>`.
+- Only GitHub is needed. Hugging Face and chiaki.ch, which a sandbox may block, are not.
+- With no NVIDIA GPU it renders on the CPU. That is expected, not an error.
+
+## Sing
+
+Write a score, turn it into a project, then render it with the singer's own pitch:
+
+```sh
+cat > score.json <<'EOF'
+{"bpm": 100, "singer": "ou/Singers/Chiaki",
+ "phonemizer": "OpenUtau.Core.DiffSinger.DiffSingerChinesePhonemizer",
+ "notes": [["愛", "E4", "1/4"], ["是", "F#4", "1/4"], ["給", "G#4", "1/4"], ["予", "B4", "1/2"]]}
+EOF
+ou/OpenUtau.Cli ustx score.json --out song.ustx
+ou/OpenUtau.Cli phonemize song.ustx --singer ou/Singers/Chiaki
+ou/OpenUtau.Cli render song.ustx --singer ou/Singers/Chiaki --load-pitch untuned \
+  --steps 20 --steps-variance 40 --steps-pitch 10 --seed 1 --out song.wav
+```
+
+- One character, syllable or word per note. Chinese takes hanzi as they are; a lyric the phonemizer does not know can spell its phonemes: `word[p h o n e m e s]`.
+- Pick the phonemizer for the lyrics' language from `phonemizers`; the singer's default is not always the right one.
+- `--load-pitch untuned` gives each phrase the singer's own pitch. Without it every note is sung flat.
+- `render` refuses while any phoneme cannot be sung, and lists the notes; fix those lyrics first.
+- Keep the melody within C3–G5.
+- Render the whole song once rather than layering separate renders of the same line: each render draws its own pitch, so stacked takes drift apart.
+- Credit the vocal as "Vocal: CHiAKi (DiffSinger)".
+
+A reply is one JSON object on stdout with `ok`, `warnings` and `diagnostics`. More: the score format and every option are in [REFERENCE.md](REFERENCE.md); `OpenUtau.Cli mcp` runs the same thing as an MCP server.

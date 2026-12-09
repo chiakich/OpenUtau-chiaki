@@ -15,7 +15,7 @@ dotnet build OpenUtau.Cli/OpenUtau.Cli.csproj
 scripts/openutau-cli.sh help
 ```
 
-Developed and tested on macOS (Apple Silicon); the Windows and Linux builds are checked by the release workflow only as far as starting up. Add the server to the agent's MCP configuration:
+Developed and tested on macOS (Apple Silicon); the Windows and Linux builds are checked by the release workflow only as far as starting up, and a full render has also been run by hand from the Linux x64 build of v1.2.0. For a Linux sandbox, see [README-agents.md](README-agents.md). Add the server to the agent's MCP configuration:
 
 ```json
 {"mcpServers": {"openutau-chiaki": {
