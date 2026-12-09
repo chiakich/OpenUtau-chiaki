@@ -1,16 +1,16 @@
 # OpenUtau Chiaki
 
-[Chiaki](https://chiaki.ch/character/chiaki) is a free, multilingual DiffSinger voicebank for OpenUtau, built from the voice of Suzukaze Chiaki. She sings in 28 languages, strongest in Japanese, English and Chinese, and the songs you make with her can be used commercially.
+[CHiAKi (千亞紀)](https://chiaki.ch/en/character/chiaki) is a free, multilingual DiffSinger voicebank for OpenUtau, built from the voice of Suzukaze Chiaki. She sings in 28 languages, strongest in Japanese, English and Chinese, and the songs you make with her can be used commercially. One voicebank covers Japanese, English and Chinese songs, so you don't need a separate singer for each language.
 
-This repo is a build of [OpenUtau Lunai](https://github.com/keirokeer/OpenUtau-lunai) with Chiaki bundled, so you can install one app and start singing.
+This repo is a build of [OpenUtau Lunai](https://github.com/keirokeer/OpenUtau-lunai) with CHiAKi bundled, so you can install one app and start singing.
 
 It also comes with an [MCP server](#for-ai-agents), so an AI agent such as Claude can write, edit and render a song with any DiffSinger voicebank, on its own or in the project you have open in the app.
 
 ## Download
 
-- **App with Chiaki built in**: [Windows](https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-win-x64-Setup.exe), [macOS (Apple Silicon)](https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-osx-arm64.dmg), other platforms on the [releases page](https://github.com/chiakich/OpenUtau-chiaki/releases/latest).
-- **Voicebank only**, for an existing OpenUtau: [Chiaki.zip](https://huggingface.co/chiakic/chiaki-diffsinger/resolve/main/Chiaki.zip) on [Hugging Face](https://huggingface.co/chiakic/chiaki-diffsinger). Drag it into OpenUtau and pick the DiffSinger phonemizer for your language. It is also on [Hugging Face](https://huggingface.co/chiakic/chiaki-diffsinger), with every version tagged.
-- Demos in every language, the terms of use and the character profile: [chiaki.ch/character/chiaki](https://chiaki.ch/character/chiaki).
+- **App with CHiAKi built in**: [Windows](https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-win-x64-Setup.exe), [macOS (Apple Silicon)](https://github.com/chiakich/OpenUtau-chiaki/releases/latest/download/OpenUtau-Chiaki-osx-arm64.dmg), other platforms on the [releases page](https://github.com/chiakich/OpenUtau-chiaki/releases/latest).
+- **Voicebank only**, for an existing OpenUtau: [Chiaki.zip](https://huggingface.co/chiakic/chiaki-diffsinger/resolve/main/Chiaki.zip) on [Hugging Face](https://huggingface.co/chiakic/chiaki-diffsinger). Drag it into OpenUtau and pick the DiffSinger phonemizer for your language. Every version is tagged there.
+- Demos in every language, the terms of use and the character profile: [English](https://chiaki.ch/en/character/chiaki) · [中文](https://chiaki.ch/character/chiaki) · [日本語](https://chiaki.ch/ja/character/chiaki).
 
 ## Languages
 
