@@ -15,13 +15,16 @@ cat > "$work/score.json" <<EOF
  "phonemizer": "OpenUtau.Core.DiffSinger.DiffSingerChinesePhonemizer",
  "notes": [["愛", "E4", "1/4"], ["是", "F#4", "1/4"], ["給", "G#4", "1/4"], ["予", "B4", "1/2"]]}
 EOF
-"$cli" ustx "$work/score.json" --out "$work/song.ustx" > /dev/null
+"$cli" ustx "$work/score.json" --prefs default --out "$work/song.ustx" > /dev/null
 # --prefs default: a runner's own prefs.json must not change what is checked
 "$cli" render "$work/song.ustx" --singer "$DIR/Singers/Chiaki" --prefs default --load-pitch untuned \
-  --steps 20 --steps-variance 40 --steps-pitch 10 --seed 1 --out "$work/song.wav" > "$work/render.json"
+  --steps 20 --steps-variance 40 --steps-pitch 10 --seed 1 --out "$work/song.wav" > "$work/render.json" || true
 
 "$py" - "$work/render.json" "$work/song.wav" <<'EOF'
 import json, os, sys
+# A failed render exits non-zero with an empty stdout; the reason is on stderr above
+if os.path.getsize(sys.argv[1]) == 0:
+    sys.exit("render check failed: no reply on stdout")
 r = json.load(open(sys.argv[1]))
 print(json.dumps({k: r.get(k) for k in ("ok", "warnings", "diagnostics")}, ensure_ascii=False), "runner:", (r.get("settings") or {}).get("runner"))
 problems = []
