@@ -6,7 +6,7 @@ This repo is a build of [OpenUtau Lunai](https://github.com/keirokeer/OpenUtau-l
 
 It also comes with an [MCP server](#for-ai-agents), so an AI agent such as Claude can write, edit and render a song with any DiffSinger voicebank, on its own or in the project you have open in the app.
 
-**AI agent in a Linux sandbox?** Download `OpenUtau-Chiaki-linux-x64.tar.gz` and follow the [sandbox guide](OpenUtau.Cli/README-agents.md). It renders on the CPU and needs only GitHub.
+**AI agent in a Linux sandbox?** Download `OpenUtau-Chiaki-cli-linux-x64.tar.gz`, the command line alone with CHiAKi, and follow the [sandbox guide](OpenUtau.Cli/README-agents.md). It renders on the CPU and needs only GitHub.
 
 ## Download
 

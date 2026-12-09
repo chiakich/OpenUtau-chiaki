@@ -52,6 +52,17 @@ jobs:
         echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' | node OpenUtau.Cli/mcpb/server/launcher.js "--cli=$cli" > mcpb-check.json
         grep -q openutau-chiaki mcpb-check.json
 
+    # The command line alone, as agents in Linux sandboxes download it: packed with the voicebank and rendered end to end on a CPU-only runner.
+    - name: cli package render check
+      if: matrix.os.arch == 'linux-x64'
+      shell: bash
+      timeout-minutes: 20
+      run: |
+        scripts/fetch-voicebank.sh
+        scripts/pack-cli.sh linux-x64 cli-linux-x64.tar.gz
+        mkdir -p cli-check && tar -xzf cli-linux-x64.tar.gz -C cli-check
+        scripts/cli-render-check.sh cli-check
+
     - name: upload ui screenshots
       if: always()
       uses: actions/upload-artifact@v4

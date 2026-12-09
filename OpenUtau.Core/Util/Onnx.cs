@@ -335,6 +335,15 @@ namespace OpenUtau.Core {
                     return cpu();
                 }
             }
+            if (getRunner() == "CUDA") {
+                // CUDA is offered whenever the machine has the driver, also in builds without the CUDA provider (the CLI package)
+                try {
+                    return withProvider();
+                } catch (Exception e) {
+                    Log.Warning(e, "Failed to create a CUDA inference session, falling back to CPU.");
+                    return cpu();
+                }
+            }
             return withProvider();
         }
 
