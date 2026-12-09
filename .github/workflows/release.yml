@@ -378,6 +378,19 @@ jobs:
             esac
           done
 
+      # Last, after the app's own packages: the CPU-only publish restores OpenUtau.Core with another ONNX backend.
+      - name: Pack the command line alone (Linux)
+        if: matrix.arch.os == 'linux'
+        shell: bash
+        run: scripts/pack-cli.sh ${{ matrix.arch.rid }} OpenUtau-Chiaki-cli-${{ matrix.arch.name }}.tar.gz
+
+      - name: Check a render with it
+        if: matrix.arch.name == 'linux-x64'
+        shell: bash
+        run: |
+          mkdir -p cli-check && tar -xzf OpenUtau-Chiaki-cli-linux-x64.tar.gz -C cli-check
+          scripts/cli-render-check.sh cli-check
+
       # Outputs
       - name: Upload Artifacts
         # Each build carries the ~470 MB voicebank; keep artifacts briefly to stay inside the private-repo storage quota.
@@ -391,6 +404,7 @@ jobs:
             OpenUtau-Chiaki-${{ matrix.arch.name }}-Setup.exe
             OpenUtau-Chiaki-${{ matrix.arch.name }}.dmg
             OpenUtau-Chiaki-${{ matrix.arch.name }}.tar.gz
+            OpenUtau-Chiaki-cli-${{ matrix.arch.name }}.tar.gz
             OpenUtau-Chiaki-${{ matrix.arch.linuxarch }}.AppImage
             OpenUtau-Chiaki.mcpb
           if-no-files-found: error
@@ -408,6 +422,7 @@ jobs:
             OpenUtau-Chiaki-${{ matrix.arch.name }}-Portable.zip
             OpenUtau-Chiaki-${{ matrix.arch.name }}.dmg
             OpenUtau-Chiaki-${{ matrix.arch.name }}.tar.gz
+            OpenUtau-Chiaki-cli-${{ matrix.arch.name }}.tar.gz
             OpenUtau-Chiaki-${{ matrix.arch.linuxarch }}.AppImage
             OpenUtau-Chiaki.mcpb
             Releases/${{ matrix.arch.rid }}/*
@@ -425,6 +440,7 @@ jobs:
             **Linux**
             - [AppImage x86_64](${{ env.REPO_URL }}/releases/download/${{ needs.prepare.outputs.tag }}/OpenUtau-Chiaki-x86_64.AppImage) · [AppImage aarch64](${{ env.REPO_URL }}/releases/download/${{ needs.prepare.outputs.tag }}/OpenUtau-Chiaki-aarch64.AppImage)
             - [x64 .tar.gz](${{ env.REPO_URL }}/releases/download/${{ needs.prepare.outputs.tag }}/OpenUtau-Chiaki-linux-x64.tar.gz) · [ARM64 .tar.gz](${{ env.REPO_URL }}/releases/download/${{ needs.prepare.outputs.tag }}/OpenUtau-Chiaki-linux-arm64.tar.gz)
+            - Command line only, with CHiAKi, for AI agents and servers: [x64 .tar.gz](${{ env.REPO_URL }}/releases/download/${{ needs.prepare.outputs.tag }}/OpenUtau-Chiaki-cli-linux-x64.tar.gz) · [ARM64 .tar.gz](${{ env.REPO_URL }}/releases/download/${{ needs.prepare.outputs.tag }}/OpenUtau-Chiaki-cli-linux-arm64.tar.gz)
 
             ### Notes
             - Windows settings stay in Documents\OpenUtau-Chiaki.
