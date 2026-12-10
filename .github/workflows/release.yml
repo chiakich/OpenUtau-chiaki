@@ -427,6 +427,8 @@ jobs:
             OpenUtau-Chiaki.mcpb
             Releases/${{ matrix.arch.rid }}/*
           body: |
+            CHiAKi sings 28 languages; her main languages are Japanese, English and Chinese. Songs made with her can be used commercially. Details, demos and terms: https://chiaki.ch/en/character/chiaki
+
             ### Downloads
 
             **Windows** (Velopack, updates from Help → Check for Update)
