@@ -214,6 +214,9 @@ namespace OpenUtau.Core.Agent {
                     }
                 }
                 if (item.TryGetProperty("rest", out var rest)) {
+                    if (item.TryGetProperty("vibrato", out _)) {
+                        throw Invalid($"{where}: a rest has no vibrato.");
+                    }
                     cursor += Duration(rest, where);
                     return;
                 }
@@ -240,6 +243,9 @@ namespace OpenUtau.Core.Agent {
             note.lyric = lyric;
             if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("vibrato", out var vibrato)) {
                 note.vibratoScale = VibratoScale(vibrato, where);
+                if (note.vibratoScale != null && lyric.StartsWith("+")) {
+                    throw Invalid($"{where}: vibrato goes on the note a + note holds, not on the + note.");
+                }
             }
             notes.Add(note);
             cursor += duration;

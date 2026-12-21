@@ -451,7 +451,7 @@ namespace OpenUtau.Core.Agent {
         }
 
         JsonObject NoteJson(UProject project, UVoicePart part, UNote note) {
-            return new JsonObject {
+            var json = new JsonObject {
                 ["id"] = IdOf(note),
                 ["part"] = project.parts.IndexOf(part),
                 ["lyric"] = note.lyric,
@@ -460,6 +460,10 @@ namespace OpenUtau.Core.Agent {
                 ["tick"] = part.position + note.position,
                 ["end_tick"] = part.position + note.End,
             };
+            if (note.vibratoScale != null) {
+                json["vibrato"] = note.vibratoScale;
+            }
+            return json;
         }
 
         static JsonArray Overlaps(UProject project, IEnumerable<UVoicePart> parts) {
@@ -793,6 +797,9 @@ namespace OpenUtau.Core.Agent {
                     }
                     if (item.TryGetProperty("vibrato", out var vibrato)) {
                         var scale = ScoreBuilder.VibratoScale(vibrato, where);
+                        if (scale != null && note.lyric.StartsWith("+")) {
+                            throw Invalid($"{where}: vibrato goes on the note a + note holds, not on the + note.");
+                        }
                         if (scale != note.vibratoScale) {
                             Exec(new Editing.ChangeNoteVibratoScaleCommand(part, note, scale));
                         }

@@ -21,41 +21,63 @@ namespace OpenUtau.Core.Editing {
         // points are what LoadRenderedPitch draws into PITD, in part ticks.
         public static List<(int x, int y, int lastX, int lastY)> Apply(UProject project, UVoicePart part,
                 List<(int x, int y, int lastX, int lastY)> points) {
-            var heads = part.notes.Where(n => n.Extends == null && n.vibratoScale is float s && s != 1).ToList();
-            if (heads.Count == 0 || points.Count == 0) {
+            // Live pitch runs off the UI thread; note commands change the part under this lock.
+            List<(int start, int end, double scale, int[] toneChanges)> spans;
+            lock (part) {
+                spans = part.notes
+                    .Where(n => n.Extends == null && n.vibratoScale is float s && s != 1)
+                    .Select(n => {
+                        var changes = new List<int>();
+                        for (var next = n.Next; next != null && next.Extends == n; next = next.Next) {
+                            if (next.tone != next.Prev!.tone) {
+                                changes.Add(next.position);
+                            }
+                        }
+                        return (n.position, n.position + n.ExtendedDuration, (double)n.vibratoScale!.Value, changes.ToArray());
+                    })
+                    .ToList();
+            }
+            if (spans.Count == 0 || points.Count == 0) {
                 return points;
             }
-            var sorted = points.Select(p => (p.x, p.y)).Distinct().OrderBy(p => p.x).ToArray();
             double Ms(int x) => project.timeAxis.TickPosToMsPos(x + part.position);
-            var ms = sorted.Select(p => Ms(p.x)).ToArray();
-            var scaled = new Dictionary<int, int>();
-            foreach (var note in heads) {
-                double start = Ms(note.position), end = Ms(note.position + note.ExtendedDuration);
-                double scale = Math.Clamp(note.vibratoScale!.Value, Min, Max);
+            var order = Enumerable.Range(0, points.Count).OrderBy(i => points[i].x).ToArray();
+            var ms = order.Select(i => Ms(points[i].x)).ToArray();
+            var ys = points.Select(p => p.y).ToArray();
+            foreach (var (startTick, endTick, rawScale, toneChanges) in spans) {
+                double start = Ms(startTick), end = Ms(endTick);
+                // A glide between tones held under one syllable is eased past like the span's ends.
+                var edges = toneChanges.Select(Ms).Append(start).Append(end).ToArray();
+                double scale = Math.Clamp(rawScale, Min, Max);
                 int lo = 0;
-                for (int i = 0; i < sorted.Length; i++) {
-                    if (ms[i] < start || ms[i] > end) {
+                for (int k = 0; k < order.Length; k++) {
+                    if (ms[k] < start || ms[k] > end) {
                         continue;
                     }
-                    while (ms[lo] < ms[i] - WindowMs) {
+                    while (ms[lo] < ms[k] - WindowMs) {
                         lo++;
                     }
                     double sum = 0;
                     int count = 0;
-                    for (int j = lo; j < sorted.Length && ms[j] <= ms[i] + WindowMs; j++) {
-                        sum += sorted[j].y;
+                    for (int j = lo; j < order.Length && ms[j] <= ms[k] + WindowMs; j++) {
+                        sum += points[order[j]].y;
                         count++;
                     }
                     double mean = sum / count;
-                    double ramp = Math.Clamp(Math.Min(ms[i] - start, end - ms[i]) / RampMs, 0, 1);
+                    double ramp = Math.Clamp(edges.Min(e => Math.Abs(ms[k] - e)) / RampMs, 0, 1);
                     double s = 1 + (scale - 1) * ramp;
-                    scaled[sorted[i].x] = (int)Math.Round(mean + (sorted[i].y - mean) * s);
+                    ys[order[k]] = (int)Math.Round(mean + (points[order[k]].y - mean) * s);
                 }
             }
-            return points.Select(p => (p.x,
-                scaled.TryGetValue(p.x, out int y) ? y : p.y,
-                p.lastX,
-                scaled.TryGetValue(p.lastX, out int lastY) ? lastY : p.lastY)).ToList();
+            var byX = new Dictionary<int, int>();
+            for (int i = 0; i < points.Count; i++) {
+                byX[points[i].x] = ys[i];
+            }
+            // Each point's line starts where the point before it now ends.
+            return points.Select((p, i) => (p.x, ys[i], p.lastX,
+                i > 0 && points[i - 1].x == p.lastX ? ys[i - 1]
+                : p.lastX == p.x ? ys[i]
+                : byX.TryGetValue(p.lastX, out int lastY) ? lastY : p.lastY)).ToList();
         }
     }
 

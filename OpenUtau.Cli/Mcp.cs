@@ -51,7 +51,8 @@ namespace OpenUtau.Cli {
             new Tool("edit_notes", "edit_notes", false, Props(("notes", ArrayOf(new JsonObject {
                 ["type"] = "object",
                 ["properties"] = Props(("id", P("integer")), ("lyric", P("string")), ("tone", Tone()), ("tick", P("integer")),
-                    ("duration", new JsonObject { ["type"] = new JsonArray("integer", "string") })),
+                    ("duration", new JsonObject { ["type"] = new JsonArray("integer", "string") }),
+                    ("vibrato", new JsonObject { ["type"] = new JsonArray("number", "null"), ["minimum"] = 0.5, ["maximum"] = 1.6 })),
                 ["required"] = new JsonArray("id"),
             })), ("expect_revision", P("integer"))), new[] { "notes" }),
             new Tool("delete_notes", "delete_notes", false, Props(("ids", ArrayOf(P("integer"))), ("expect_revision", P("integer"))), new[] { "ids" }),
