@@ -26,7 +26,7 @@ namespace OpenUtau.Cli {
                 throw AgentException.Usage($"--preset must be warm or bright, got \"{presetName}\".");
             }
             string outFull = Path.GetFullPath(outPath);
-            if (outFull == Path.GetFullPath(vocalPath) || outFull == Path.GetFullPath(instrumentalPath)) {
+            if (SameFile(outFull, vocalPath) || SameFile(outFull, instrumentalPath)) {
                 throw AgentException.Usage("--out must not be one of the input files.");
             }
             var warnings = new JsonArray();
@@ -45,7 +45,7 @@ namespace OpenUtau.Cli {
                 if (!string.IsNullOrEmpty(dir)) {
                     Directory.CreateDirectory(dir);
                 }
-                VocalMix.WriteWav16(outFull, mix);
+                WriteReplacing(outFull, mix);
             } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) {
                 throw new AgentException("write_failed", $"Could not write {outFull}: {e.Message}");
             }
@@ -101,6 +101,52 @@ namespace OpenUtau.Cli {
                 throw new AgentException("unreadable_audio", $"{what} has no samples: {path}");
             }
             return samples;
+        }
+
+        // Written beside the target and renamed over it, so a failed write leaves the previous mix,
+        // and a rename never follows a link at the target into an input.
+        static void WriteReplacing(string outFull, double[][] mix) {
+            string temp = Path.Combine(Path.GetDirectoryName(outFull)!, $".{Path.GetFileName(outFull)}.{Guid.NewGuid():N}.tmp");
+            try {
+                VocalMix.WriteWav16(temp, mix);
+                File.Move(temp, outFull, overwrite: true);
+            } finally {
+                if (File.Exists(temp)) {
+                    File.Delete(temp);
+                }
+            }
+        }
+
+        static bool SameFile(string a, string b) {
+            var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            return string.Equals(Canonical(a, 0), Canonical(b, 0), comparison);
+        }
+
+        // The full path with every symbolic link along it resolved.
+        static string Canonical(string path, int depth) {
+            string full = Path.GetFullPath(path);
+            if (depth > 32) {
+                return full;
+            }
+            string root = Path.GetPathRoot(full) ?? "";
+            string current = root;
+            var parts = full.Substring(root.Length).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++) {
+                current = Path.Combine(current, parts[i]);
+                FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+                string? target;
+                try {
+                    target = info.LinkTarget;
+                } catch (IOException) {
+                    target = null;
+                }
+                if (target != null) {
+                    string resolved = Path.GetFullPath(target, Path.GetDirectoryName(current) ?? root);
+                    string rest = string.Join(Path.DirectorySeparatorChar, parts, i + 1, parts.Length - i - 1);
+                    return Canonical(rest.Length == 0 ? resolved : Path.Combine(resolved, rest), depth + 1);
+                }
+            }
+            return current;
         }
 
         static double Round(double value) => Math.Round(value, 2);

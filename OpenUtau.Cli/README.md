@@ -59,7 +59,7 @@ scripts/openutau-cli.sh send --socket /tmp/ou.sock status      # one request to 
 scripts/openutau-cli.sh send --gui '{"op":"get","detail":"phonemes"}'   # one request to the app
 ```
 
-A request is one line, `{"op": name, ...fields}`; a reply is one line with `ok`, `revision`, `warnings`, `diagnostics`, the op's own fields, and `error: {code, message}` when `ok` is false. `{"op":"help"}` returns every op with its fields. The ops are the MCP tools under shorter names (`new`, `open`, `save`, `get`, `singers`, `phonemizers`, `expressions`), plus `shutdown`. More in the [reference](REFERENCE.md#session-requests).
+A request is one line, `{"op": name, ...fields}`; a reply is one line with `ok`, `revision`, `warnings`, `diagnostics`, the op's own fields, and `error: {code, message}` when `ok` is false. `{"op":"help"}` returns every op with its fields. The ops are the MCP tools under shorter names (`new`, `open`, `save`, `get`, `singers`, `phonemizers`, `expressions`), plus `shutdown`. `mix` is not a session op: scripts run the one-shot `mix` command. More in the [reference](REFERENCE.md#session-requests).
 
 ## One-shot commands
 
@@ -92,7 +92,7 @@ Options, the score format and every result field are in the [reference](REFERENC
 A dry render sounds muffled over a mastered instrumental: CHiAKi's voice has most of its energy below 1 kHz. `mix` gives it the treatment tuned by ear against a professionally mixed reference (EQ, compression, de-essing and reverb):
 
 ```sh
-scripts/openutau-cli.sh render song.ustx --mixdown --load-pitch untuned --seed 1 --out vocal.wav
+scripts/openutau-cli.sh render song.ustx --singer /path/to/Chiaki --mixdown --load-pitch untuned --seed 1 --out vocal.wav
 scripts/openutau-cli.sh mix vocal.wav inst.wav --out mix.wav            # --preset bright for a dense, loud instrumental
 ```
 

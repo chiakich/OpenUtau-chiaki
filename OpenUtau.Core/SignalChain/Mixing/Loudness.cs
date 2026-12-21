@@ -11,9 +11,13 @@ namespace OpenUtau.Core.SignalChain.Mixing {
             int length = channels.Length == 0 ? 0 : channels[0].Length;
             int hops = length / hop;
             var hopEnergy = new double[hops];
+            double total = 0;
             foreach (var channel in channels) {
                 var weighted = (double[])channel.Clone();
                 KWeighting(weighted, sampleRate);
+                foreach (double v in weighted) {
+                    total += v * v;
+                }
                 for (int h = 0; h < hops; h++) {
                     double sum = 0;
                     for (int i = h * hop; i < (h + 1) * hop; i++) {
@@ -26,6 +30,10 @@ namespace OpenUtau.Core.SignalChain.Mixing {
             var blocks = new List<double>();
             for (int b = 0; b + 4 <= hops; b++) {
                 blocks.Add((hopEnergy[b] + hopEnergy[b + 1] + hopEnergy[b + 2] + hopEnergy[b + 3]) / (4.0 * hop));
+            }
+            // A clip shorter than one block is measured whole rather than called silent.
+            if (blocks.Count == 0 && length > 0) {
+                blocks.Add(total / length);
             }
             double absolute = ToEnergy(-70);
             var gated = blocks.Where(z => z > absolute).ToList();

@@ -206,7 +206,7 @@ namespace OpenUtau.Cli {
                 },
                 ["instructions"] = $"Singing synthesis with OpenUtau (the Chiaki fork, not the official app) and DiffSinger voicebanks. {where} "
                     + "Start with status, and list_singers before choosing a singer. Notes have ids; get_notes returns them with the phonemes "
-                    + "they are sung with. To finish a song, render the vocal and put it over the instrumental with mix, the tested mix for this voice. Every reply is JSON with ok, revision, warnings and diagnostics, and error {code, message} when ok is false. "
+                    + "they are sung with. To finish a song, render the vocal and put it over the instrumental with mix, the tested mix for this voice. Every reply is JSON with ok, revision (not from mix, which works on files, not the project), warnings and diagnostics, and error {code, message} when ok is false. "
                     + ToolNames($"{help["units"]} {help["revisions"]} {help["tips"]}"),
             };
         }

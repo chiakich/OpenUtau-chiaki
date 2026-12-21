@@ -169,7 +169,8 @@ namespace OpenUtau.Core.SignalChain.Mixing {
             bool isFloat = format is WaveFormatExtraData extra && extra.ExtraData.Length >= 8
                 && (extra.ExtraData[6] | extra.ExtraData[7] << 8) == (int)WaveFormatEncoding.IeeeFloat;
             return new RawSourceWaveStream(stream, isFloat
-                ? WaveFormat.CreateIeeeFloatWaveFormat(format.SampleRate, format.Channels)
+                ? WaveFormat.CreateCustomFormat(WaveFormatEncoding.IeeeFloat, format.SampleRate, format.Channels,
+                    format.AverageBytesPerSecond, format.BlockAlign, format.BitsPerSample)
                 : new WaveFormat(format.SampleRate, format.BitsPerSample, format.Channels));
         }
 

@@ -73,7 +73,7 @@ The bundled Chiaki is singer `Chiaki`, and installed singers are available by id
 - **On its own**: the agent keeps a project of its own and writes wav and `.ustx` files. `--singer DIR` adds a voicebank folder that is not installed.
 - **With the app open**: `"args": ["mcp", "--gui"]` works on the project open in the app, once you turn the agent connection on (off by default). You see each edit as it happens, and each one is a step of Undo.
 
-The same requests are available to scripts as JSON lines (`serve`, `send`), and there are one-shot commands that print one JSON object each:
+The same requests, except `mix`, are available to scripts as JSON lines (`serve`, `send`), and there are one-shot commands that print one JSON object each:
 
 | Command | What it does |
 | --- | --- |

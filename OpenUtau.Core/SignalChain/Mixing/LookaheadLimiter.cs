@@ -58,6 +58,22 @@ namespace OpenUtau.Core.SignalChain.Mixing {
                     channel[i] *= gain;
                 }
             }
+            // Gain changes shift the inter-sample peaks slightly; trim any overshoot that is left.
+            double peak = 0;
+            foreach (var channel in channels) {
+                foreach (double v in Loudness.TruePeakEnvelope(channel)) {
+                    peak = Math.Max(peak, v);
+                }
+            }
+            if (peak > ceiling) {
+                double trim = ceiling / peak;
+                foreach (var channel in channels) {
+                    for (int i = 0; i < length; i++) {
+                        channel[i] *= trim;
+                    }
+                }
+                minGain *= trim;
+            }
             return 20 * Math.Log10(minGain);
         }
     }

@@ -62,6 +62,50 @@ namespace OpenUtau.Cli {
         }
 
         [Fact]
+        public void LimiterHoldsTheCeilingNearNyquist() {
+            // Gain changes move inter-sample peaks; this tone overshot by 0.004 dB before the final trim.
+            var x = Enumerable.Range(0, 44100).Select(n => Math.Sin(2 * Math.PI * 0.49 * n + Math.PI / 4)).ToArray();
+            var channels = new[] { x, (double[])x.Clone() };
+            LookaheadLimiter.Process(channels, 44100, VocalMix.Ceiling);
+            Assert.True(Loudness.TruePeakDb(channels) <= 20 * Math.Log10(VocalMix.Ceiling) + 1e-9);
+        }
+
+        [Fact]
+        public void LoudnessMeasuresClipsShorterThanABlock() {
+            var tone = Enumerable.Range(0, 11025).Select(n => 0.2 * Math.Sin(2 * Math.PI * 1000 * n / 44100)).ToArray();
+            // EBU Tech 3341: a stereo 1 kHz tone reads its peak level in dBFS, here -14.0.
+            Assert.Equal(-14.0, Loudness.Integrated(new[] { tone, tone }, 44100), 1);
+            var quiet = new double[11025];
+            Assert.True(double.IsNegativeInfinity(Loudness.Integrated(new[] { quiet, quiet }, 44100)));
+        }
+
+        [Fact]
+        public void ReadsExtensibleDoubleWav() {
+            string path = Path.Combine(Path.GetTempPath(), $"ou-f64-{Guid.NewGuid():N}.wav");
+            var frames = new[] { (0.25, -0.25), (0.5, -0.5), (-0.125, 0.125) };
+            using (var w = new BinaryWriter(File.Create(path))) {
+                int data = frames.Length * 16;
+                w.Write("RIFF"u8.ToArray()); w.Write(4 + 48 + 8 + data); w.Write("WAVE"u8.ToArray());
+                w.Write("fmt "u8.ToArray()); w.Write(40);
+                w.Write((ushort)0xFFFE); w.Write((ushort)2); w.Write(44100); w.Write(44100 * 16); w.Write((ushort)16); w.Write((ushort)64);
+                w.Write((ushort)22); w.Write((ushort)64); w.Write(3);
+                w.Write(new Guid("00000003-0000-0010-8000-00aa00389b71").ToByteArray());
+                w.Write("data"u8.ToArray()); w.Write(data);
+                foreach (var (l, r) in frames) {
+                    w.Write(l); w.Write(r);
+                }
+            }
+            try {
+                var samples = VocalMix.ReadStereo(path, out int channels);
+                Assert.Equal(2, channels);
+                Assert.Equal(frames.Select(f => f.Item1), samples[0].Select(v => Math.Round(v, 6)));
+                Assert.Equal(frames.Select(f => f.Item2), samples[1].Select(v => Math.Round(v, 6)));
+            } finally {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
         public void DeEsserCutsSibilantsOnly() {
             var rng = new Random(5);
             // A vowel-like tone, then a hiss-like burst whose energy is all above 5 kHz.
@@ -234,6 +278,40 @@ namespace OpenUtau.Cli {
 
             var overwrite = CliProcess.Run("mix", vocal, instrumental, "--out", vocal);
             Assert.Equal(2, overwrite.ExitCode);
+        }
+
+        [Fact]
+        public void OutputThroughALinkToAnInputIsRefused() {
+            if (OperatingSystem.IsWindows()) {
+                return;
+            }
+            string dir = TempDir();
+            var (vocal, instrumental) = WriteInputs(dir);
+            byte[] before = File.ReadAllBytes(vocal);
+            string linkDir = Path.Combine(dir, "alias");
+            Directory.CreateSymbolicLink(linkDir, dir);
+            var viaDir = CliProcess.Run("mix", vocal, instrumental, "--out", Path.Combine(linkDir, Path.GetFileName(vocal)));
+            Assert.Equal(2, viaDir.ExitCode);
+            string link = Path.Combine(dir, "link.wav");
+            File.CreateSymbolicLink(link, vocal);
+            var viaFile = CliProcess.Run("mix", vocal, instrumental, "--out", link);
+            Assert.Equal(2, viaFile.ExitCode);
+            Assert.Equal(before, File.ReadAllBytes(vocal));
+        }
+
+        [Fact]
+        public void ReplacesAnExistingOutputAndLeavesNoTempFile() {
+            string dir = TempDir();
+            var (vocal, instrumental) = WriteInputs(dir);
+            string output = Path.Combine(dir, "out", "mix.wav");
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+            File.WriteAllText(output, "old");
+            var result = CliProcess.Run("mix", vocal, instrumental, "--out", output);
+            Assert.True(result.ExitCode == 0, result.Stderr);
+            using (var reader = new WaveFileReader(output)) {
+                Assert.Equal(44100, reader.WaveFormat.SampleRate);
+            }
+            Assert.Single(Directory.GetFiles(Path.GetDirectoryName(output)!));
         }
 
         [Fact]
