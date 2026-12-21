@@ -32,7 +32,7 @@ For `mix`:
 
 | Option | Meaning |
 | --- | --- |
-| `--out FILE.wav` | Required. 44.1 kHz 16-bit stereo, as long as the instrumental or, if longer, the vocal with its reverb tail. |
+| `--out FILE.wav` | Required. 44.1 kHz 16-bit stereo, as long as the longer input, or longer still by the vocal's reverb tail where it rings on past both. |
 | `--preset auto\|warm\|bright` | `auto` (default) picks `bright` for an instrumental at -12 LUFS or louder (dense and mastered), `warm` otherwise and with no instrumental. |
 | `--space room\|hall` | `room` (default) for a song at 100 BPM or faster; `hall`, a longer, wetter and brighter reverb, for a slower one. |
 

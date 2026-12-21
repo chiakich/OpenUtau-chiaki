@@ -299,7 +299,9 @@ namespace OpenUtau.Cli {
                     throw AgentException.Usage($"\"{pair.Key}\" is not an argument of mix.");
                 }
             }
-            return MixCommand.Run(Required("vocal"), Text("instrumental"), Text("preset"), Text("space"), Required("out")).ToJsonString();
+            // Some clients fill optional fields with "".
+            string? instrumental = string.IsNullOrEmpty(Text("instrumental")) ? null : Text("instrumental");
+            return MixCommand.Run(Required("vocal"), instrumental, Text("preset"), Text("space"), Required("out")).ToJsonString();
         }
 
         static JsonObject Result(JsonNode id, JsonObject result) => new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result };

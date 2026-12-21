@@ -171,7 +171,9 @@ namespace OpenUtau.Core.SignalChain.Mixing {
             result.Preset = preset ?? (result.HasInstrumental ? AutoPreset(result.InstrumentalLufs) : VocalMixPreset.Warm);
 
             var vox = ProcessVocal(vocal, result.Preset, space, impulse);
-            result.VocalLufs = Loudness.Integrated(vox, SampleRate);
+            // Measured over the vocal's own length, as before the tail was kept, so room mixes keep their levels.
+            int sung = vocal[0].Length;
+            result.VocalLufs = Loudness.Integrated(new[] { vox[0][..sung], vox[1][..sung] }, SampleRate);
             if (double.IsNegativeInfinity(result.VocalLufs)) {
                 throw new VocalMixException("silent_input", "The vocal is silent (below -70 LUFS throughout).");
             }
@@ -189,9 +191,9 @@ namespace OpenUtau.Core.SignalChain.Mixing {
                 }
             }
             result.LimiterReductionDb = LookaheadLimiter.Process(mix, SampleRate, Ceiling);
-            // The reverb tail is kept only as long as it is audible, and never cuts the instrumental short.
-            int end = length;
-            while (end > instrumental[0].Length && Math.Abs(mix[0][end - 1]) < TailFloor && Math.Abs(mix[1][end - 1]) < TailFloor) {
+            // The reverb tail is kept only as long as it is audible, and never cuts either input short.
+            int end = length, floor = Math.Max(instrumental[0].Length, vocal[0].Length);
+            while (end > floor && Math.Abs(mix[0][end - 1]) < TailFloor && Math.Abs(mix[1][end - 1]) < TailFloor) {
                 end--;
             }
             if (end < length) {
