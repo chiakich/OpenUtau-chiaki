@@ -4,7 +4,7 @@
   "display_name": "OpenUtau Chiaki",
   "version": "0.0.0",
   "description": "Write, edit and render singing with OpenUtau Chiaki and its DiffSinger voicebanks.",
-  "long_description": "Connects to the MCP server inside an installed OpenUtau Chiaki. An agent can create a project, add and edit notes and lyrics, pick a phonemizer, tune pitch and render audio, either on its own or on the project open in the app. OpenUtau Chiaki must be installed first.",
+  "long_description": "Connects to the MCP server inside an installed OpenUtau Chiaki. An agent can create a project, add and edit notes and lyrics, pick a phonemizer, tune pitch, render audio and mix it over an instrumental, either on its own or on the project open in the app. OpenUtau Chiaki must be installed first.",
   "author": {
     "name": "chiakich",
     "url": "https://github.com/chiakich/OpenUtau-chiaki"

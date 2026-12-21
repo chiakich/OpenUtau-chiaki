@@ -4,7 +4,7 @@ OpenUtau without the window, for agents and scripts. It runs the same `OpenUtau.
 
 - **MCP server**: an agent writes, edits and renders a song through tools, on a project of its own or on the one open in the app.
 - **Session** (`serve`, `send`): the same requests as JSON lines, for scripts.
-- **One-shot commands** (`ustx`, `phonemize`, `render`): one file in, one JSON result out.
+- **One-shot commands** (`ustx`, `phonemize`, `render`, `mix`): one file in, one JSON result out.
 
 ## Set it up for an agent
 
@@ -46,6 +46,7 @@ The server says all of this itself, in its instructions and tool descriptions; a
 - `save_project` names a voicebank folder by its folder name only, and warns so: the app opens the project with its own singer of that id, which may be another voice. When an installed singer is the same voicebank (same name, and the same settings and model files byte for byte), the server says so at the start and in that warning, and a project saved with the installed id opens with the right voice.
 - One request that changes the project is one revision and one step of undo (`load_pitch`: one step per part). `expect_revision` refuses a request if the project moved on.
 - Two renders of the same project in one session can differ by a hair, seeded or not.
+- To finish a song, `mix` puts the rendered vocal over an instrumental with the mix tuned for CHiAKi, and reports the levels it set.
 
 In the app, what differs: singers are the installed ones, `new_project` and `open_project` need `"discard_changes": true` while the project has unsaved changes, paths must be absolute, and `add_notes` without a `part` goes to the part open in the piano roll (and opens the one it wrote to when none is).
 
@@ -58,7 +59,7 @@ scripts/openutau-cli.sh send --socket /tmp/ou.sock status      # one request to 
 scripts/openutau-cli.sh send --gui '{"op":"get","detail":"phonemes"}'   # one request to the app
 ```
 
-A request is one line, `{"op": name, ...fields}`; a reply is one line with `ok`, `revision`, `warnings`, `diagnostics`, the op's own fields, and `error: {code, message}` when `ok` is false. `{"op":"help"}` returns every op with its fields. The ops are the MCP tools under shorter names (`new`, `open`, `save`, `get`, `singers`, `phonemizers`, `expressions`), plus `shutdown`. More in the [reference](REFERENCE.md#session-requests).
+A request is one line, `{"op": name, ...fields}`; a reply is one line with `ok`, `revision`, `warnings`, `diagnostics`, the op's own fields, and `error: {code, message}` when `ok` is false. `{"op":"help"}` returns every op with its fields. The ops are the MCP tools under shorter names (`new`, `open`, `save`, `get`, `singers`, `phonemizers`, `expressions`), plus `shutdown`. `mix` is not a session op: scripts run the one-shot `mix` command. More in the [reference](REFERENCE.md#session-requests).
 
 ## One-shot commands
 
@@ -80,10 +81,22 @@ scripts/openutau-cli.sh render song.ustx --singer /path/to/Chiaki --load-pitch u
 | `ustx SCORE.json --out OUT.ustx` | Writes a project from a small JSON score (`-` reads it from stdin). |
 | `phonemize IN.ustx` | Notes, phonemes and render phrases with their timing. |
 | `render IN.ustx --out OUT.wav` | Renders to wav; the result also carries everything `phonemize` reports. |
+| `mix VOCAL INSTRUMENTAL --out OUT.wav [--preset warm\|bright]` | Puts a rendered vocal over an instrumental: EQ, compression and reverb on the vocal, levels by loudness, a limiter. See [Mixing](#mixing). |
 | `singers`, `phonemizers [--singer DIR\|ID]`, `expressions --singer DIR\|ID` | What is installed, and what a singer supports. |
 | `help` | Every command and option, as JSON. |
 
 Options, the score format and every result field are in the [reference](REFERENCE.md). The other project formats the app opens (`.ust`, `.vsqx`, `.mid`, `.svp`, …) go through the same loader, but only `.ustx` has been tested.
+
+### Mixing
+
+A dry render sounds muffled over a mastered instrumental: CHiAKi's voice has most of its energy below 1 kHz. `mix` gives it the treatment tuned by ear against a professionally mixed reference (EQ, compression, de-essing and reverb):
+
+```sh
+scripts/openutau-cli.sh render song.ustx --singer /path/to/Chiaki --mixdown --load-pitch untuned --seed 1 --out vocal.wav
+scripts/openutau-cli.sh mix vocal.wav inst.wav --out mix.wav            # --preset bright for a dense, loud instrumental
+```
+
+It sets the vocal to -14.5 LUFS and the instrumental to -13.5 LUFS and limits the sum at -1 dBFS. Show the user the result's `summary` (the levels it set) and any `warning`; keep the dry vocal for changes. What each step does is in the [reference](REFERENCE.md#mix).
 
 ### Singers
 

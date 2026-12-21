@@ -57,7 +57,7 @@ namespace OpenUtau.Cli {
             return exit;
         }
 
-        const string CommandNames = "phonemize, render, ustx, singers, expressions, phonemizers, serve, send, mcp, help";
+        const string CommandNames = "phonemize, render, mix, ustx, singers, expressions, phonemizers, serve, send, mcp, help";
 
         static int Run(Args args) {
             if (args.Flag("help") || args.Command == "help") {
@@ -67,6 +67,7 @@ namespace OpenUtau.Cli {
             switch (args.Command) {
                 case "phonemize": return Phonemize(args);
                 case "render": return Render(args);
+                case "mix": return Mix(args);
                 case "ustx": return Ustx(args);
                 case "singers": return Singers(args);
                 case "expressions": return Expressions(args);
@@ -432,6 +433,16 @@ namespace OpenUtau.Cli {
             return Finish(result, host, errors, allowErrors || !blocked);
         }
 
+        static int Mix(Args args) {
+            string vocal = args.Positional(0, "the vocal file");
+            string instrumental = args.Positional(1, "the instrumental file");
+            string outPath = args.Get("out") ?? throw AgentException.Usage("mix needs --out FILE.wav.");
+            string? preset = args.Get("preset");
+            args.EnsureAllUsed(2);
+            WriteResult(MixCommand.Run(vocal, instrumental, preset, outPath));
+            return 0;
+        }
+
         static int Ustx(Args args) {
             string scorePath = args.Positional(0, "the score file (or - for stdin)");
             string outPath = args.Get("out") ?? throw AgentException.Usage("ustx needs --out FILE.ustx.");
@@ -698,6 +709,11 @@ namespace OpenUtau.Cli {
                     ["render"] = Command("render IN.ustx --out OUT.wav [options]",
                         "Render to wav. The result also carries everything phonemize reports.",
                         render.Concat(project).Concat(common).ToArray()),
+                    ["mix"] = Command("mix VOCAL INSTRUMENTAL --out OUT.wav [--preset warm|bright]",
+                        MixCommand.Summary,
+                        "--out FILE.wav: required",
+                        "--preset warm|bright: warm (default) or bright, for a dense, loud instrumental",
+                        "--pretty: indent the JSON"),
                     ["ustx"] = Command("ustx SCORE.json|- --out OUT.ustx",
                         "Write a project from a JSON score: {bpm, singer, phonemizer, notes: [[lyric, tone, duration], {\"rest\": duration}]}.",
                         common),

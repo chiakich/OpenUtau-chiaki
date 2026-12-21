@@ -39,4 +39,19 @@ ou/OpenUtau.Cli render song.ustx --singer ou/Singers/Chiaki --load-pitch untuned
 - Render the whole song once rather than layering separate renders of the same line: each render draws its own pitch, so stacked takes drift apart.
 - Credit the vocal as "Vocal: CHiAKi (DiffSinger)".
 
+## Mix
+
+Over an instrumental, a dry render sounds muffled. Render the whole song to one file and mix it with the tested settings rather than your own filters:
+
+```sh
+ou/OpenUtau.Cli render song.ustx --singer ou/Singers/Chiaki --mixdown --load-pitch untuned \
+  --steps 20 --steps-variance 40 --steps-pitch 10 --seed 1 --out vocal.wav
+ou/OpenUtau.Cli mix vocal.wav inst.wav --out mix.wav
+```
+
+- `warm` is the default; `--preset bright` suits a dense, loud instrumental.
+- Show the user the result's `summary` (the vocal and instrumental levels) and its `warning`, if any. A warning means the instrumental's peaks are high; with one you made yourself, turn down the kick and percussion and mix again.
+- Keep the dry vocal: to change the mix, run `mix` again on it. Ask whether she should sound brighter or warmer.
+- Mixing another way (short delays or `aecho` make her sound grainy)? Tell the user, so they know it is not the tested mix.
+
 A reply is one JSON object on stdout with `ok`, `warnings` and `diagnostics`. More: the score format and every option are in [REFERENCE.md](REFERENCE.md); `OpenUtau.Cli mcp` runs the same thing as an MCP server.

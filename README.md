@@ -50,7 +50,7 @@ The build copies `Singers/` next to the executable. To bundle a new voicebank, u
 
 ## For AI agents
 
-`OpenUtau.Cli` is OpenUtau without the window. As a [Model Context Protocol](https://modelcontextprotocol.io) server it gives an agent tools to start a project, add and edit notes and lyrics, pick a singer and phonemizer, draw curves, load the singer's own pitch, render to wav and save. It runs the same code as the app, so what the agent hears is what the app would sing.
+`OpenUtau.Cli` is OpenUtau without the window. As a [Model Context Protocol](https://modelcontextprotocol.io) server it gives an agent tools to start a project, add and edit notes and lyrics, pick a singer and phonemizer, draw curves, load the singer's own pitch, render to wav, mix the vocal over an instrumental and save. It runs the same code as the app, so what the agent hears is what the app would sing.
 
 Releases after v1.0.1 carry it inside the app, as `OpenUtau.Cli` next to the app's own executable, so there is nothing else to install. In a Linux sandbox with no GUI, see the [sandbox guide](OpenUtau.Cli/README-agents.md): download, a Chinese example, and the settings for a clean render. Add it to the agent's MCP configuration:
 
@@ -73,7 +73,7 @@ The bundled Chiaki is singer `Chiaki`, and installed singers are available by id
 - **On its own**: the agent keeps a project of its own and writes wav and `.ustx` files. `--singer DIR` adds a voicebank folder that is not installed.
 - **With the app open**: `"args": ["mcp", "--gui"]` works on the project open in the app, once you turn the agent connection on (off by default). You see each edit as it happens, and each one is a step of Undo.
 
-The same requests are available to scripts as JSON lines (`serve`, `send`), and there are one-shot commands that print one JSON object each:
+The same requests, except `mix`, are available to scripts as JSON lines (`serve`, `send`), and there are one-shot commands that print one JSON object each:
 
 | Command | What it does |
 | --- | --- |
