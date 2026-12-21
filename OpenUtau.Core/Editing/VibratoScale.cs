@@ -8,13 +8,15 @@ namespace OpenUtau.Core.Editing {
     // pitch is loaded. Only the fast swing around a moving average is scaled, so glides and the note's
     // pitch stay where the model put them.
     public static class VibratoScale {
+        // Below half her vibrato, or held straight, a long note sounds pitch-corrected; past 1.6 it wobbles.
+        public const float Min = 0.5f;
         public const float Max = 1.6f;
         // Several cycles of a 5-7 Hz vibrato on each side.
         const double WindowMs = 250;
         // Eased in and out at the note's ends, so the glide into it and out of it is left alone.
         const double RampMs = 150;
 
-        public static bool Valid(double scale) => scale >= 0 && scale <= Max;
+        public static bool Valid(double scale) => scale >= Min && scale <= Max;
 
         // points are what LoadRenderedPitch draws into PITD, in part ticks.
         public static List<(int x, int y, int lastX, int lastY)> Apply(UProject project, UVoicePart part,
@@ -29,7 +31,7 @@ namespace OpenUtau.Core.Editing {
             var scaled = new Dictionary<int, int>();
             foreach (var note in heads) {
                 double start = Ms(note.position), end = Ms(note.position + note.ExtendedDuration);
-                double scale = Math.Clamp(note.vibratoScale!.Value, 0, Max);
+                double scale = Math.Clamp(note.vibratoScale!.Value, Min, Max);
                 int lo = 0;
                 for (int i = 0; i < sorted.Length; i++) {
                     if (ms[i] < start || ms[i] > end) {

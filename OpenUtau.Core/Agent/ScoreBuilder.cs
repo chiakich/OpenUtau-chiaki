@@ -250,7 +250,7 @@ namespace OpenUtau.Core.Agent {
                 return null;
             }
             if (value.ValueKind != JsonValueKind.Number || !Editing.VibratoScale.Valid(value.GetDouble())) {
-                throw Invalid($"{where}: vibrato must be a number from 0 to {Editing.VibratoScale.Max}, got {value.GetRawText()}.");
+                throw Invalid($"{where}: vibrato must be a number from {Editing.VibratoScale.Min} to {Editing.VibratoScale.Max}, got {value.GetRawText()}.");
             }
             return (float)value.GetDouble();
         }

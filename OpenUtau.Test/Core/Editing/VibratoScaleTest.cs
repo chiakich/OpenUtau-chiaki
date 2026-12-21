@@ -54,9 +54,9 @@ namespace OpenUtau.Core.Editing {
         }
 
         [Fact]
-        public void ZeroHoldsTheNoteStraight() {
-            var (project, part, points) = Setup(0f);
-            Assert.True(Swing(VibratoScale.Apply(project, part, points), 960, 2900) < 30);
+        public void HalfNarrowsIt() {
+            var (project, part, points) = Setup(0.5f);
+            Assert.InRange(Swing(VibratoScale.Apply(project, part, points), 960, 2300), 95, 105);
         }
 
         [Fact]
@@ -75,10 +75,10 @@ namespace OpenUtau.Core.Editing {
             Assert.True(result.ExitCode == 0, result.Stderr);
             Assert.Single(File.ReadAllLines(ustx), l => l.Trim() == "vibrato_scale: 1.5");
 
-            File.WriteAllText(score, "{\"singer\":\"nobody\",\"phonemizer\":\"OpenUtau.Core.DefaultPhonemizer\",\"notes\":[{\"lyric\":\"la\",\"tone\":\"E4\",\"duration\":\"1/1\",\"vibrato\":2}]}");
+            File.WriteAllText(score, "{\"singer\":\"nobody\",\"phonemizer\":\"OpenUtau.Core.DefaultPhonemizer\",\"notes\":[{\"lyric\":\"la\",\"tone\":\"E4\",\"duration\":\"1/1\",\"vibrato\":0}]}");
             result = CliProcess.Run("ustx", score, "--out", ustx);
             Assert.Equal(2, result.ExitCode);
-            Assert.Contains("vibrato must be a number from 0 to 1.6", result.Stdout + result.Stderr);
+            Assert.Contains("vibrato must be a number from 0.5 to 1.6", result.Stdout + result.Stderr);
         }
 
         [Fact]

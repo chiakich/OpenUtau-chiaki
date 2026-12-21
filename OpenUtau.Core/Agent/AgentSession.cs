@@ -1248,7 +1248,7 @@ namespace OpenUtau.Core.Agent {
                         "curves: abbreviations whose drawn points to return, e.g. [\"pitd\"]"),
                     ["add_notes"] = Op("Add notes; they follow one another unless a note has its own tick.",
                         "notes: [[lyric, tone, duration], {\"rest\": duration}, {lyric, tone, duration, tick?, vibrato?}]; lyric \"+\" continues the syllable before it",
-                        "vibrato: 0 to 1.6, how much load_pitch widens the vibrato the model sings on the note and the + notes after it; 1.5 suits a classical long note, 0 holds it straight",
+                        "vibrato: 0.5 to 1.6, how much load_pitch widens or narrows the vibrato the model sings on the note and the + notes after it; 1.5 suits a classical long note",
                         "at: tick of the first note; or after: id of the note to follow; default: after the part's last note",
                         "part or track: where; default is the part open in the app, else the first part"),
                     ["edit_notes"] = Op("Change notes. A changed vibrato takes effect at the next load_pitch with mode all.", "notes: [{id, lyric?, tone?, tick?, duration?, vibrato? (null clears it)}]"),
