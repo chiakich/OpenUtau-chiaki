@@ -32,21 +32,28 @@ namespace OpenUtau.App.Services {
                 var feed = await primary.GetReleaseFeed(logger, appId, channel, stagingId, latestLocalRelease);
                 usingFallback = false;
                 return feed;
-            } catch (HttpRequestException e) {
+            } catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException) {
+                // TaskCanceledException here is a timeout: nothing passes a cancellation token.
                 Log.Warning(e, "Listing releases through the GitHub API failed; reading the latest release's feed instead.");
                 var feed = await latestAssets.GetReleaseFeed(logger, appId, channel, stagingId, latestLocalRelease);
                 usingFallback = true;
-                return OnlyLatestVersion(feed);
+                return OnlyLatestVersion(feed, latestLocalRelease);
             }
         }
 
-        // The feed also lists packages of older releases, which are not assets of the latest one.
-        static VelopackAssetFeed OnlyLatestVersion(VelopackAssetFeed feed) {
+        // The feed also lists packages of older releases, which are not assets of the latest one. Without
+        // them there is no delta chain, so the latest delta is kept only for the version it was built from.
+        public static VelopackAssetFeed OnlyLatestVersion(VelopackAssetFeed feed, VelopackAsset? latestLocalRelease) {
             if (feed.Assets.Length == 0) {
                 return feed;
             }
             var latest = feed.Assets.Max(a => a.Version);
-            return new VelopackAssetFeed { Assets = feed.Assets.Where(a => a.Version == latest).ToArray() };
+            var deltaBase = feed.Assets.Where(a => a.Type == VelopackAssetType.Full && a.Version < latest)
+                .Select(a => a.Version).DefaultIfEmpty().Max();
+            bool deltaFits = deltaBase != null && latestLocalRelease?.Version == deltaBase;
+            return new VelopackAssetFeed {
+                Assets = feed.Assets.Where(a => a.Version == latest && (a.Type != VelopackAssetType.Delta || deltaFits)).ToArray(),
+            };
         }
 
         public Task DownloadReleaseEntry(IVelopackLogger logger, VelopackAsset releaseEntry, string localFile,
