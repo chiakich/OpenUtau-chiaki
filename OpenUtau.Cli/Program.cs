@@ -717,7 +717,7 @@ namespace OpenUtau.Cli {
                         "--space room|hall: room (default) for a song at 100 BPM or faster; hall, a longer and wetter reverb, for a slower one",
                         "--pretty: indent the JSON"),
                     ["ustx"] = Command("ustx SCORE.json|- --out OUT.ustx",
-                        "Write a project from a JSON score: {bpm, singer, phonemizer, notes: [[lyric, tone, duration], {\"rest\": duration}]}.",
+                        "Write a project from a JSON score: {bpm, singer, phonemizer, notes: [[lyric, tone, duration], {\"rest\": duration}, {lyric, tone, duration, vibrato}]}; vibrato (0 to 1.6) widens the model's own vibrato on a long note when its pitch is loaded.",
                         common),
                     ["singers"] = Command("singers [--singer DIR]", "List the installed singers.", common),
                     ["expressions"] = Command("expressions --singer DIR|ID",

@@ -208,7 +208,8 @@ namespace OpenUtau.Core.Agent {
             } else if (item.ValueKind == JsonValueKind.Object) {
                 foreach (var property in item.EnumerateObject()) {
                     if (property.Name != "rest" && property.Name != "lyric" && property.Name != "tone"
-                            && property.Name != "duration" && property.Name != "position" && property.Name != "tick") {
+                            && property.Name != "duration" && property.Name != "position" && property.Name != "tick"
+                            && property.Name != "vibrato") {
                         throw Invalid($"{where}: unknown field \"{property.Name}\".");
                     }
                 }
@@ -237,8 +238,21 @@ namespace OpenUtau.Core.Agent {
             int duration = Duration(durationValue, where);
             var note = project.CreateNote(Tone(toneValue, where), cursor, duration);
             note.lyric = lyric;
+            if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("vibrato", out var vibrato)) {
+                note.vibratoScale = VibratoScale(vibrato, where);
+            }
             notes.Add(note);
             cursor += duration;
+        }
+
+        public static float? VibratoScale(JsonElement value, string where) {
+            if (value.ValueKind == JsonValueKind.Null) {
+                return null;
+            }
+            if (value.ValueKind != JsonValueKind.Number || !Editing.VibratoScale.Valid(value.GetDouble())) {
+                throw Invalid($"{where}: vibrato must be a number from 0 to {Editing.VibratoScale.Max}, got {value.GetRawText()}.");
+            }
+            return (float)value.GetDouble();
         }
 
         public static int Tone(JsonElement value, string where) {

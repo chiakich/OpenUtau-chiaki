@@ -21,6 +21,8 @@ namespace OpenUtau.Core.Ustx {
         public UPitch pitch;
         public UVibrato vibrato;
         public int tuning;
+        // Fork-only: how much to widen the model's own vibrato when pitch is loaded; null leaves it as sung.
+        public float? vibratoScale;
         [YamlMember(Alias = "phonemizer", ApplyNamingConventions = false)]
         public string? PhonemizerOverride { get; set; } = null;
 
@@ -259,6 +261,7 @@ namespace OpenUtau.Core.Ustx {
                 pitch = pitch.Clone(),
                 vibrato = vibrato.Clone(),
                 tuning = tuning,
+                vibratoScale = vibratoScale,
                 PhonemizerOverride = PhonemizerOverride,
                 phonemeExpressions = phonemeExpressions.Select(exp => exp.Clone()).ToList(),
                 phonemeOverrides = phonemeOverrides.Select(o => o.Clone()).ToList(),

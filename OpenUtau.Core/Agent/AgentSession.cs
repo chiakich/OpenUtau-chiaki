@@ -740,10 +740,10 @@ namespace OpenUtau.Core.Agent {
         }
 
         JsonObject EditNotes(Request request) {
-            var notesValue = request.Required("notes", "an array of {id, lyric?, tone?, tick?, duration?}");
+            var notesValue = request.Required("notes", "an array of {id, lyric?, tone?, tick?, duration?, vibrato?}");
             request.Done(edits: true);
             if (notesValue.ValueKind != JsonValueKind.Array || notesValue.GetArrayLength() == 0) {
-                throw Invalid("\"notes\" must be a non-empty array of {id, lyric?, tone?, tick?, duration?}.");
+                throw Invalid("\"notes\" must be a non-empty array of {id, lyric?, tone?, tick?, duration?, vibrato?}.");
             }
             return Edit(request, project => {
                 var edited = new List<(UVoicePart, UNote)>();
@@ -755,7 +755,7 @@ namespace OpenUtau.Core.Agent {
                     }
                     foreach (var property in item.EnumerateObject()) {
                         if (property.Name != "id" && property.Name != "lyric" && property.Name != "tone"
-                                && property.Name != "tick" && property.Name != "duration") {
+                                && property.Name != "tick" && property.Name != "duration" && property.Name != "vibrato") {
                             throw Invalid($"{where}: unknown field \"{property.Name}\".");
                         }
                     }
@@ -789,6 +789,12 @@ namespace OpenUtau.Core.Agent {
                         int delta = ScoreBuilder.Duration(duration, where) - note.duration;
                         if (delta != 0) {
                             Exec(new ResizeNoteCommand(part, note, delta));
+                        }
+                    }
+                    if (item.TryGetProperty("vibrato", out var vibrato)) {
+                        var scale = ScoreBuilder.VibratoScale(vibrato, where);
+                        if (scale != note.vibratoScale) {
+                            Exec(new Editing.ChangeNoteVibratoScaleCommand(part, note, scale));
                         }
                     }
                     edited.Add((part, note));
@@ -1241,10 +1247,11 @@ namespace OpenUtau.Core.Agent {
                         "detail: notes (default; each note lists its phoneme names), phonemes (adds each phoneme's timing in ticks, ms and frames), phrases (adds what the renderer is given)",
                         "curves: abbreviations whose drawn points to return, e.g. [\"pitd\"]"),
                     ["add_notes"] = Op("Add notes; they follow one another unless a note has its own tick.",
-                        "notes: [[lyric, tone, duration], {\"rest\": duration}, {lyric, tone, duration, tick?}]; lyric \"+\" continues the syllable before it",
+                        "notes: [[lyric, tone, duration], {\"rest\": duration}, {lyric, tone, duration, tick?, vibrato?}]; lyric \"+\" continues the syllable before it",
+                        "vibrato: 0 to 1.6, how much load_pitch widens the vibrato the model sings on the note and the + notes after it; 1.5 suits a classical long note, 0 holds it straight",
                         "at: tick of the first note; or after: id of the note to follow; default: after the part's last note",
                         "part or track: where; default is the part open in the app, else the first part"),
-                    ["edit_notes"] = Op("Change notes.", "notes: [{id, lyric?, tone?, tick?, duration?}]"),
+                    ["edit_notes"] = Op("Change notes. A changed vibrato takes effect at the next load_pitch with mode all.", "notes: [{id, lyric?, tone?, tick?, duration?, vibrato? (null clears it)}]"),
                     ["delete_notes"] = Op("Delete notes.", "ids: [id, ...]"),
                     ["set_curve"] = Op("Draw, erase or set the resting value of an expression curve (pitd, dyn, genc, velc, ...). expressions lists them with their ranges; pitd is in cents.",
                         "abbr",

@@ -585,6 +585,7 @@ namespace OpenUtau.Core.Editing {
             if (points.Count == 0 && cleared.Count == 0) {
                 return;
             }
+            points = VibratoScale.Apply(project, part, points);
             var validateOptions = new ValidateOptions {
                 SkipTiming = true,
                 Part = part,

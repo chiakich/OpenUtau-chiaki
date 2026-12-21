@@ -55,7 +55,7 @@ A request is one line, `{"op": name, ...fields}`; a reply is one line with `ok`,
 | `status` | project, tempo, tracks, parts, undo state; in the app also `ui`: the open part, selected note ids, playhead |
 | `new`, `open`, `save` | replace the project from a score (as the `ustx` command takes), open a file, save as `.ustx` |
 | `get` | notes with their ids and phonemes; `detail`: `notes`, `phonemes` (timing), `phrases` (what the renderer is given); `from_tick`/`to_tick`, `curves` |
-| `add_notes`, `edit_notes`, `delete_notes` | `[[lyric, tone, duration], ...]` at a tick or after a note; `{id, lyric?, tone?, tick?, duration?}`; ids |
+| `add_notes`, `edit_notes`, `delete_notes` | `[[lyric, tone, duration], ...]` at a tick or after a note; `{id, lyric?, tone?, tick?, duration?, vibrato?}`; ids |
 | `set_curve` | draw `points`, `clear`, or set the track `default` of an expression such as `pitd` (cents) or `genc`; `stored_points` in the reply counts what the curve keeps, after snapping to its grid |
 | `set_tempo`, `set_track` | tempo; a track's singer and phonemizer (a new singer brings the phonemizer last used with it in the app, else its default, unless one is given) |
 | `load_pitch` | write the model's predicted pitch into `pitd`, as *Load Rendered Pitch*; the default `mode` `untuned` skips phrases that already have a curve (`written` is then false), `all` rewrites every phrase and is the one to use after changing notes |
@@ -172,7 +172,7 @@ The result:
   "path": "/abs/mix.wav",
   "summary": "vocal -19.4 LUFS -> +4.9 dB, instrumental -7.0 LUFS -> -6.5 dB; bright (auto), room",
   "warning": null,
-  "vocal": {"path": "/abs/vocal.wav", "lufs": -19.37, "gain_db": 4.87, "target_lufs": -14.5},
+  "vocal": {"path": "/abs/vocal.wav", "lufs": -19.43, "gain_db": 4.93, "target_lufs": -14.5},
   "instrumental": {"path": "/abs/inst.wav", "lufs": -7.03, "peak_db": 1.93, "gain_db": -6.47, "target_lufs": -13.5},
   "output": {"lufs": -11.03, "peak_db": -1.01, "limiter_db": -1.12, "sample_rate": 44100, "channels": 2,
              "bits": 16, "duration_ms": 142588}
@@ -220,7 +220,8 @@ The score:
 | `phonemizer` | Id; a tag or name works when only one phonemizer for the singer has it. Optional when the singer names a default phonemizer. |
 | `bpm`, `time_signature`, `name` | Default 120, `[4, 4]`, "New Project". |
 | `start` | Tick of the first note. Default 1920, one bar, which leaves room for the consonants sung before it. |
-| `notes[]` | `[lyric, tone, duration]`, or an object with the same fields and an optional `position` in ticks; notes follow one another otherwise. `{"rest": duration}` leaves a gap. |
+| `notes[]` | `[lyric, tone, duration]`, or an object with the same fields and an optional `position` in ticks and `vibrato`; notes follow one another otherwise. `{"rest": duration}` leaves a gap. |
+| vibrato | 0 to 1.6. When the note's pitch is loaded (`--load-pitch`, `load_pitch`), the vibrato the model sings on it and on the `+` notes after it is scaled by this: 1.5 for a classical long note, 0 to hold it straight. Only the fast swing around a 0.5 s moving average changes, eased in and out over 150 ms at the ends, so glides and the note's pitch stay. Kept in the project as the note's `vibrato_scale`; after changing it on a note that already has pitch, run `load_pitch` with `mode` `all`. |
 | tone | A MIDI number (60 is C4) or a name such as `"F#3"`. |
 | duration | Ticks, or a fraction of a whole note as text: `"1/4"`, `"1/8."` (dotted). |
 | lyric | As typed in the app: `+` continues the previous note, `word[p h o n e m e s]` gives phonemes directly. |
