@@ -5,6 +5,7 @@ using NAudio.Wave;
 
 namespace OpenUtau.Core.SignalChain.Mixing {
     public enum VocalMixPreset { Warm, Bright }
+    public enum VocalMixSpace { Room, Hall }
 
     public sealed class VocalMixException : Exception {
         public string Code { get; }
@@ -16,6 +17,10 @@ namespace OpenUtau.Core.SignalChain.Mixing {
     public sealed class VocalMixResult {
         public double VocalLufs;
         public double VocalGainDb;
+        public VocalMixPreset Preset;
+        public bool PresetAuto;
+        public VocalMixSpace Space;
+        public bool HasInstrumental;
         public double InstrumentalLufs;
         public double InstrumentalTruePeakDb;
         public double InstrumentalGainDb;
@@ -40,6 +45,47 @@ namespace OpenUtau.Core.SignalChain.Mixing {
         public const double ReverbHighPassHz = 200;
         public const double ReverbLowPassHz = 5000;
         public const double PeakWarningDb = 14;
+        // A mastered, dense instrumental is this loud or louder; under it the vocal keeps its body (warm).
+        public const double BrightFromLufs = -12;
+        // Hall, picked by ear on a slow orchestral song: a 3 s decay, 6 dB wetter than the room at equal
+        // reverb energy, and a brighter reverb for air.
+        public const double HallSeconds = 4.0;
+        public static readonly double HallDecayPerSecond = Math.Log(1000) / 3.0;
+        public const double HallExtraWetDb = 6;
+        public const double HallLowPassHz = 9000;
+        // -80 dBFS, below 16-bit dither.
+        const double TailFloor = 1e-4;
+
+        public static VocalMixSpace ParseSpace(string name) {
+            return name.ToLowerInvariant() switch {
+                "room" => VocalMixSpace.Room,
+                "hall" => VocalMixSpace.Hall,
+                _ => throw new ArgumentException($"Unknown space \"{name}\"."),
+            };
+        }
+
+        public static VocalMixPreset AutoPreset(double instrumentalLufs) =>
+            instrumentalLufs >= BrightFromLufs ? VocalMixPreset.Bright : VocalMixPreset.Warm;
+
+        public static double[][] Impulse(VocalMixSpace space) => space == VocalMixSpace.Hall
+            ? ConvolutionReverb.NoiseImpulse(SampleRate, ReverbPreDelayMs, HallSeconds, HallDecayPerSecond)
+            : ConvolutionReverb.NoiseImpulse(SampleRate, ReverbPreDelayMs);
+
+        // afir normalizes the impulse by its L1 norm, so a longer one comes out quieter; the hall is first
+        // brought to the room's reverb energy, then made wetter.
+        static readonly Lazy<double> hallWetGainDb = new Lazy<double>(() => {
+            static double Ratio(double[] h) {
+                double l1 = 0, l2 = 0;
+                foreach (double v in h) {
+                    l1 += Math.Abs(v);
+                    l2 += v * v;
+                }
+                return Math.Sqrt(l2) / l1;
+            }
+            return WetGainDb + 20 * Math.Log10(Ratio(Impulse(VocalMixSpace.Room)[0]) / Ratio(Impulse(VocalMixSpace.Hall)[0])) + HallExtraWetDb;
+        });
+
+        public static double WetGainFor(VocalMixSpace space) => space == VocalMixSpace.Hall ? hallWetGainDb.Value : WetGainDb;
 
         public static VocalMixPreset ParsePreset(string name) {
             return name.ToLowerInvariant() switch {
@@ -72,24 +118,29 @@ namespace OpenUtau.Core.SignalChain.Mixing {
 
         public static KneeCompressor Compressor(int sampleRate = SampleRate) => new KneeCompressor(sampleRate, -18, 3, 5, 120);
 
-        // EQ, compression and de-essing, then dry plus reverb. Stereo, 44.1 kHz, the same length as the input.
-        public static double[][] ProcessVocal(double[][] vocal, VocalMixPreset preset, double[][]? impulse = null) {
-            var dry = new[] { (double[])vocal[0].Clone(), (double[])vocal[1].Clone() };
+        // EQ, compression and de-essing, then dry plus reverb. Stereo, 44.1 kHz, longer than the input by
+        // the impulse, so the reverb's tail is kept.
+        public static double[][] ProcessVocal(double[][] vocal, VocalMixPreset preset, VocalMixSpace space = VocalMixSpace.Room,
+                double[][]? impulse = null) {
+            var ir = impulse ?? Impulse(space);
+            int length = vocal[0].Length + ir[0].Length;
+            var dry = new[] { new double[length], new double[length] };
+            Array.Copy(vocal[0], dry[0], vocal[0].Length);
+            Array.Copy(vocal[1], dry[1], vocal[1].Length);
             foreach (var filter in Equalizer(preset)) {
                 filter.Process(dry[0]);
                 filter.Process(dry[1]);
             }
             Compressor().Process(dry, 0, dry[0].Length);
             new DeEsser(SampleRate).Process(dry, 0, dry[0].Length);
-            var ir = impulse ?? ConvolutionReverb.NoiseImpulse(SampleRate, ReverbPreDelayMs);
             ir = new[] { (double[])ir[0].Clone(), (double[])ir[Math.Min(1, ir.Length - 1)].Clone() };
             ConvolutionReverb.NormalizeL1(ir);
             var wet = ConvolutionReverb.Convolve(dry, ir);
             foreach (var channel in wet) {
                 Biquad.HighPass(SampleRate, ReverbHighPassHz).Process(channel);
-                Biquad.LowPass(SampleRate, ReverbLowPassHz).Process(channel);
+                Biquad.LowPass(SampleRate, space == VocalMixSpace.Hall ? HallLowPassHz : ReverbLowPassHz).Process(channel);
             }
-            double wetGain = Math.Pow(10, WetGainDb / 20);
+            double wetGain = Math.Pow(10, WetGainFor(space) / 20);
             for (int c = 0; c < 2; c++) {
                 for (int i = 0; i < dry[c].Length; i++) {
                     dry[c][i] += wet[c][i] * wetGain;
@@ -98,25 +149,35 @@ namespace OpenUtau.Core.SignalChain.Mixing {
             return dry;
         }
 
-        public static (double[][] Mix, VocalMixResult Result) Mix(double[][] vocal, double[][] instrumental,
-                VocalMixPreset preset, double[][]? impulse = null) {
-            var result = new VocalMixResult();
-            var vox = ProcessVocal(vocal, preset, impulse);
-            result.VocalLufs = Loudness.Integrated(vox, SampleRate);
+        // With no instrumental (a cappella) the processed vocal alone is set to the vocal target and limited.
+        // A null preset is chosen from the instrumental's loudness.
+        public static (double[][] Mix, VocalMixResult Result) Mix(double[][] vocal, double[][]? instrumental,
+                VocalMixPreset? preset, VocalMixSpace space = VocalMixSpace.Room, double[][]? impulse = null) {
+            var result = new VocalMixResult { Space = space, HasInstrumental = instrumental != null };
+            instrumental ??= new[] { Array.Empty<double>(), Array.Empty<double>() };
+            if (result.HasInstrumental) {
+                result.InstrumentalLufs = Loudness.Integrated(instrumental, SampleRate);
+                if (double.IsNegativeInfinity(result.InstrumentalLufs)) {
+                    throw new VocalMixException("silent_input", "The instrumental is silent (below -70 LUFS throughout).");
+                }
+                result.InstrumentalTruePeakDb = Loudness.TruePeakDb(instrumental);
+                result.InstrumentalGainDb = InstrumentalTargetLufs - result.InstrumentalLufs;
+                double crest = result.InstrumentalTruePeakDb - result.InstrumentalLufs;
+                if (crest > PeakWarningDb) {
+                    result.Warning = $"The instrumental's peaks are {crest:0.0} dB above its loudness; the limiter will squash the mix. Turn down the kick and percussion and mix again.";
+                }
+            }
+            result.PresetAuto = preset == null;
+            result.Preset = preset ?? (result.HasInstrumental ? AutoPreset(result.InstrumentalLufs) : VocalMixPreset.Warm);
+
+            var vox = ProcessVocal(vocal, result.Preset, space, impulse);
+            // Measured over the vocal's own length, as before the tail was kept, so room mixes keep their levels.
+            int sung = vocal[0].Length;
+            result.VocalLufs = Loudness.Integrated(new[] { vox[0][..sung], vox[1][..sung] }, SampleRate);
             if (double.IsNegativeInfinity(result.VocalLufs)) {
                 throw new VocalMixException("silent_input", "The vocal is silent (below -70 LUFS throughout).");
             }
-            result.InstrumentalLufs = Loudness.Integrated(instrumental, SampleRate);
-            if (double.IsNegativeInfinity(result.InstrumentalLufs)) {
-                throw new VocalMixException("silent_input", "The instrumental is silent (below -70 LUFS throughout).");
-            }
-            result.InstrumentalTruePeakDb = Loudness.TruePeakDb(instrumental);
             result.VocalGainDb = VocalTargetLufs - result.VocalLufs;
-            result.InstrumentalGainDb = InstrumentalTargetLufs - result.InstrumentalLufs;
-            double crest = result.InstrumentalTruePeakDb - result.InstrumentalLufs;
-            if (crest > PeakWarningDb) {
-                result.Warning = $"The instrumental's peaks are {crest:0.0} dB above its loudness; the limiter will squash the mix. Turn down the kick and percussion and mix again.";
-            }
 
             int length = Math.Max(vox[0].Length, instrumental[0].Length);
             double gv = Math.Pow(10, result.VocalGainDb / 20), gi = Math.Pow(10, result.InstrumentalGainDb / 20);
@@ -130,6 +191,16 @@ namespace OpenUtau.Core.SignalChain.Mixing {
                 }
             }
             result.LimiterReductionDb = LookaheadLimiter.Process(mix, SampleRate, Ceiling);
+            // The reverb tail is kept only as long as it is audible, and never cuts either input short.
+            int end = length, floor = Math.Max(instrumental[0].Length, vocal[0].Length);
+            while (end > floor && Math.Abs(mix[0][end - 1]) < TailFloor && Math.Abs(mix[1][end - 1]) < TailFloor) {
+                end--;
+            }
+            if (end < length) {
+                Array.Resize(ref mix[0], end);
+                Array.Resize(ref mix[1], end);
+                length = end;
+            }
             result.MixLufs = Loudness.Integrated(mix, SampleRate);
             result.MixTruePeakDb = Loudness.TruePeakDb(mix);
             result.Samples = length;

@@ -208,11 +208,15 @@ namespace OpenUtau.Core.Agent {
             } else if (item.ValueKind == JsonValueKind.Object) {
                 foreach (var property in item.EnumerateObject()) {
                     if (property.Name != "rest" && property.Name != "lyric" && property.Name != "tone"
-                            && property.Name != "duration" && property.Name != "position" && property.Name != "tick") {
+                            && property.Name != "duration" && property.Name != "position" && property.Name != "tick"
+                            && property.Name != "vibrato") {
                         throw Invalid($"{where}: unknown field \"{property.Name}\".");
                     }
                 }
                 if (item.TryGetProperty("rest", out var rest)) {
+                    if (item.TryGetProperty("vibrato", out _)) {
+                        throw Invalid($"{where}: a rest has no vibrato.");
+                    }
                     cursor += Duration(rest, where);
                     return;
                 }
@@ -237,8 +241,24 @@ namespace OpenUtau.Core.Agent {
             int duration = Duration(durationValue, where);
             var note = project.CreateNote(Tone(toneValue, where), cursor, duration);
             note.lyric = lyric;
+            if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("vibrato", out var vibrato)) {
+                note.vibratoScale = VibratoScale(vibrato, where);
+                if (note.vibratoScale != null && lyric.StartsWith("+")) {
+                    throw Invalid($"{where}: vibrato goes on the note a + note holds, not on the + note.");
+                }
+            }
             notes.Add(note);
             cursor += duration;
+        }
+
+        public static float? VibratoScale(JsonElement value, string where) {
+            if (value.ValueKind == JsonValueKind.Null) {
+                return null;
+            }
+            if (value.ValueKind != JsonValueKind.Number || !Editing.VibratoScale.Valid(value.GetDouble())) {
+                throw Invalid($"{where}: vibrato must be a number from {Editing.VibratoScale.Min} to {Editing.VibratoScale.Max}, got {value.GetRawText()}.");
+            }
+            return (float)value.GetDouble();
         }
 
         public static int Tone(JsonElement value, string where) {

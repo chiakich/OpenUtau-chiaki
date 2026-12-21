@@ -435,11 +435,12 @@ namespace OpenUtau.Cli {
 
         static int Mix(Args args) {
             string vocal = args.Positional(0, "the vocal file");
-            string instrumental = args.Positional(1, "the instrumental file");
+            string? instrumental = args.Positionals.Count > 1 ? args.Positionals[1] : null;
             string outPath = args.Get("out") ?? throw AgentException.Usage("mix needs --out FILE.wav.");
             string? preset = args.Get("preset");
+            string? space = args.Get("space");
             args.EnsureAllUsed(2);
-            WriteResult(MixCommand.Run(vocal, instrumental, preset, outPath));
+            WriteResult(MixCommand.Run(vocal, instrumental, preset, space, outPath));
             return 0;
         }
 
@@ -709,13 +710,14 @@ namespace OpenUtau.Cli {
                     ["render"] = Command("render IN.ustx --out OUT.wav [options]",
                         "Render to wav. The result also carries everything phonemize reports.",
                         render.Concat(project).Concat(common).ToArray()),
-                    ["mix"] = Command("mix VOCAL INSTRUMENTAL --out OUT.wav [--preset warm|bright]",
+                    ["mix"] = Command("mix VOCAL [INSTRUMENTAL] --out OUT.wav [--preset auto|warm|bright] [--space room|hall]",
                         MixCommand.Summary,
                         "--out FILE.wav: required",
-                        "--preset warm|bright: warm (default) or bright, for a dense, loud instrumental",
+                        "--preset auto|warm|bright: auto (default) picks bright for an instrumental at -12 LUFS or louder, warm otherwise",
+                        "--space room|hall: room (default) for a song at 100 BPM or faster; hall, a longer and wetter reverb, for a slower one",
                         "--pretty: indent the JSON"),
                     ["ustx"] = Command("ustx SCORE.json|- --out OUT.ustx",
-                        "Write a project from a JSON score: {bpm, singer, phonemizer, notes: [[lyric, tone, duration], {\"rest\": duration}]}.",
+                        "Write a project from a JSON score: {bpm, singer, phonemizer, notes: [[lyric, tone, duration], {\"rest\": duration}, {lyric, tone, duration, vibrato}]}; vibrato (0.5 to 1.6) widens or narrows the model's own vibrato on a long note when its pitch is loaded.",
                         common),
                     ["singers"] = Command("singers [--singer DIR]", "List the installed singers.", common),
                     ["expressions"] = Command("expressions --singer DIR|ID",

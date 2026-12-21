@@ -51,7 +51,8 @@ namespace OpenUtau.Cli {
             new Tool("edit_notes", "edit_notes", false, Props(("notes", ArrayOf(new JsonObject {
                 ["type"] = "object",
                 ["properties"] = Props(("id", P("integer")), ("lyric", P("string")), ("tone", Tone()), ("tick", P("integer")),
-                    ("duration", new JsonObject { ["type"] = new JsonArray("integer", "string") })),
+                    ("duration", new JsonObject { ["type"] = new JsonArray("integer", "string") }),
+                    ("vibrato", new JsonObject { ["type"] = new JsonArray("number", "null"), ["minimum"] = 0.5, ["maximum"] = 1.6 })),
                 ["required"] = new JsonArray("id"),
             })), ("expect_revision", P("integer"))), new[] { "notes" }),
             new Tool("delete_notes", "delete_notes", false, Props(("ids", ArrayOf(P("integer"))), ("expect_revision", P("integer"))), new[] { "ids" }),
@@ -71,8 +72,9 @@ namespace OpenUtau.Cli {
             new Tool("list_phonemizers", "phonemizers", true, Props(("singer", P("string")), ("query", P("string")), ("lyrics", new JsonObject { ["type"] = "array", ["items"] = P("string") })), new string[0]),
             new Tool("list_expressions", "expressions", true, Props(("singer", P("string")), ("track", P("integer"))), new string[0]),
             new Tool("mix", "mix", false, Props(("vocal", P("string")), ("instrumental", P("string")), ("out", P("string")),
-                ("preset", new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("warm", "bright") })),
-                new[] { "vocal", "instrumental", "out" }, Local: true),
+                ("preset", new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("auto", "warm", "bright") }),
+                ("space", new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("room", "hall") })),
+                new[] { "vocal", "out" }, Local: true),
         };
 
         readonly Func<string, string> send;
@@ -294,11 +296,13 @@ namespace OpenUtau.Cli {
             }
             string Required(string key) => Text(key) ?? throw AgentException.Usage($"{request["op"]} needs {key}.");
             foreach (var pair in request) {
-                if (pair.Key != "op" && pair.Key != "vocal" && pair.Key != "instrumental" && pair.Key != "out" && pair.Key != "preset") {
+                if (pair.Key != "op" && pair.Key != "vocal" && pair.Key != "instrumental" && pair.Key != "out" && pair.Key != "preset" && pair.Key != "space") {
                     throw AgentException.Usage($"\"{pair.Key}\" is not an argument of mix.");
                 }
             }
-            return MixCommand.Run(Required("vocal"), Required("instrumental"), Text("preset"), Required("out")).ToJsonString();
+            // Some clients fill optional fields with "".
+            string? instrumental = string.IsNullOrEmpty(Text("instrumental")) ? null : Text("instrumental");
+            return MixCommand.Run(Required("vocal"), instrumental, Text("preset"), Text("space"), Required("out")).ToJsonString();
         }
 
         static JsonObject Result(JsonNode id, JsonObject result) => new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result };

@@ -32,8 +32,9 @@ For `mix`:
 
 | Option | Meaning |
 | --- | --- |
-| `--out FILE.wav` | Required. 44.1 kHz 16-bit stereo, as long as the longer input. |
-| `--preset warm\|bright` | `warm` (default) or `bright`, for a dense, loud instrumental. |
+| `--out FILE.wav` | Required. 44.1 kHz 16-bit stereo, as long as the longer input, or longer still by the vocal's reverb tail where it rings on past both. |
+| `--preset auto\|warm\|bright` | `auto` (default) picks `bright` for an instrumental at -12 LUFS or louder (dense and mastered), `warm` otherwise and with no instrumental. |
+| `--space room\|hall` | `room` (default) for a song at 100 BPM or faster; `hall`, a longer, wetter and brighter reverb, for a slower one. |
 
 For every command:
 
@@ -54,7 +55,7 @@ A request is one line, `{"op": name, ...fields}`; a reply is one line with `ok`,
 | `status` | project, tempo, tracks, parts, undo state; in the app also `ui`: the open part, selected note ids, playhead |
 | `new`, `open`, `save` | replace the project from a score (as the `ustx` command takes), open a file, save as `.ustx` |
 | `get` | notes with their ids and phonemes; `detail`: `notes`, `phonemes` (timing), `phrases` (what the renderer is given); `from_tick`/`to_tick`, `curves` |
-| `add_notes`, `edit_notes`, `delete_notes` | `[[lyric, tone, duration], ...]` at a tick or after a note; `{id, lyric?, tone?, tick?, duration?}`; ids |
+| `add_notes`, `edit_notes`, `delete_notes` | `[[lyric, tone, duration], ...]` at a tick or after a note; `{id, lyric?, tone?, tick?, duration?, vibrato?}`; ids |
 | `set_curve` | draw `points`, `clear`, or set the track `default` of an expression such as `pitd` (cents) or `genc`; `stored_points` in the reply counts what the curve keeps, after snapping to its grid |
 | `set_tempo`, `set_track` | tempo; a track's singer and phonemizer (a new singer brings the phonemizer last used with it in the app, else its default, unless one is given) |
 | `load_pitch` | write the model's predicted pitch into `pitd`, as *Load Rendered Pitch*; the default `mode` `untuned` skips phrases that already have a curve (`written` is then false), `all` rewrites every phrase and is the one to use after changing notes |
@@ -145,11 +146,11 @@ Everything above, plus:
 
 ### `mix`
 
-`mix VOCAL INSTRUMENTAL --out OUT.wav [--preset warm|bright]` puts a rendered vocal over an instrumental with the mix tuned by ear for CHiAKi. Inputs are wav, mp3, flac or ogg at any sample rate; mono is doubled to stereo and anything past two channels is dropped. Give the dry render of the whole song as one file (`render --mixdown`), with harmonies set a few dB under the melody by the project's track volumes. The MCP server has it as the `mix` tool, which runs in the server itself, so it works with `--gui` and `--socket` too.
+`mix VOCAL [INSTRUMENTAL] --out OUT.wav [--preset auto|warm|bright] [--space room|hall]` puts a rendered vocal over an instrumental with the mix tuned by ear for CHiAKi. Without an instrumental (an a cappella song) the processed vocal alone is set to -14.5 LUFS and limited. Inputs are wav, mp3, flac or ogg at any sample rate; mono is doubled to stereo and anything past two channels is dropped. Give the dry render of the whole song as one file (`render --mixdown`), with harmonies set a few dB under the melody by the project's track volumes. The MCP server has it as the `mix` tool, which runs in the server itself, so it works with `--gui` and `--socket` too.
 
 What it does, in order:
 
-1. On the vocal: a 2-pole highpass at 80 Hz and the preset's EQ, then a compressor (threshold -18 dB, 3:1, attack 5 ms, release 120 ms, RMS detection, 9 dB soft knee), then a de-esser (the band above 5 kHz turned down 4:1, at most 8 dB, while it is within 6 dB of the whole voice: sibilants, not bright vowels), then a convolution reverb (1.6 s of decaying noise after a 50 ms pre-delay, its return filtered to 200 Hz–5 kHz) added under the dry signal.
+1. On the vocal: a 2-pole highpass at 80 Hz and the preset's EQ, then a compressor (threshold -18 dB, 3:1, attack 5 ms, release 120 ms, RMS detection, 9 dB soft knee), then a de-esser (the band above 5 kHz turned down 4:1, at most 8 dB, while it is within 6 dB of the whole voice: sibilants, not bright vowels), then a convolution reverb after a 50 ms pre-delay, added under the dry signal. `room` is 1.6 s of noise fading as exp(-5t) (about 1.4 s to -60 dB), its return filtered to 200 Hz–5 kHz. `hall` decays over 3 s to -60 dB, is 6 dB wetter at the same reverb energy, and its return reaches 9 kHz. The tail is kept after the vocal ends, until it falls below -80 dBFS.
 
    | Preset | EQ |
    | --- | --- |
@@ -165,27 +166,31 @@ The result:
 {
   "ok": true,
   "command": "mix",
-  "preset": "warm",
+  "preset": "bright",
+  "preset_auto": true,
+  "space": "room",
   "path": "/abs/mix.wav",
-  "summary": "vocal -18.7 LUFS -> +4.2 dB, instrumental -7.0 LUFS -> -6.5 dB",
+  "summary": "vocal -19.4 LUFS -> +4.9 dB, instrumental -7.0 LUFS -> -6.5 dB; bright (auto), room",
   "warning": null,
-  "vocal": {"path": "/abs/vocal.wav", "lufs": -18.73, "gain_db": 4.23, "target_lufs": -14.5},
+  "vocal": {"path": "/abs/vocal.wav", "lufs": -19.43, "gain_db": 4.93, "target_lufs": -14.5},
   "instrumental": {"path": "/abs/inst.wav", "lufs": -7.03, "peak_db": 1.93, "gain_db": -6.47, "target_lufs": -13.5},
-  "output": {"lufs": -11.01, "peak_db": -1.01, "limiter_db": -0.89, "sample_rate": 44100, "channels": 2,
+  "output": {"lufs": -11.03, "peak_db": -1.01, "limiter_db": -1.12, "sample_rate": 44100, "channels": 2,
              "bits": 16, "duration_ms": 142588}
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `summary` | The levels in one line, to show the user. |
+| `summary` | The levels, preset and space in one line, to show the user. |
+| `preset`, `preset_auto` | The EQ used, and whether `auto` chose it. |
+| `instrumental` | `null` when there was none. |
 | `vocal.lufs` | Loudness of the processed vocal (after EQ, compression and reverb), measured in stereo; `gain_db` brings it to `target_lufs`. |
 | `instrumental.peak_db` | The instrumental's true peak in dBTP, before its gain. |
 | `warning` | Set when `instrumental.peak_db` is more than 14 dB above `instrumental.lufs`: the limiter will squash the mix. With an instrumental of your own, turn down the kick and percussion and mix again. Otherwise `null`. |
 | `output.limiter_db` | The most the limiter turned the mix down, in dB. |
 | `warnings[]` | Things done differently from what was asked: an input with more than two channels, of which only the first two are used. |
 
-Errors: `file_not_found` and `unreadable_audio` for an input, `silent_input` for one that never rises above -70 LUFS, `write_failed` for the output, and `usage` for a wrong preset or an `--out` that is one of the inputs.
+Errors: `file_not_found` and `unreadable_audio` for an input, `silent_input` for one that never rises above -70 LUFS, `write_failed` for the output, and `usage` for a wrong preset or space or an `--out` that is one of the inputs.
 
 ### `ustx`
 
@@ -215,7 +220,8 @@ The score:
 | `phonemizer` | Id; a tag or name works when only one phonemizer for the singer has it. Optional when the singer names a default phonemizer. |
 | `bpm`, `time_signature`, `name` | Default 120, `[4, 4]`, "New Project". |
 | `start` | Tick of the first note. Default 1920, one bar, which leaves room for the consonants sung before it. |
-| `notes[]` | `[lyric, tone, duration]`, or an object with the same fields and an optional `position` in ticks; notes follow one another otherwise. `{"rest": duration}` leaves a gap. |
+| `notes[]` | `[lyric, tone, duration]`, or an object with the same fields and an optional `position` in ticks and `vibrato`; notes follow one another otherwise. `{"rest": duration}` leaves a gap. |
+| vibrato | 0.5 to 1.6. When the note's pitch is loaded (`--load-pitch`, `load_pitch`), the vibrato the model sings on it and on the `+` notes after it is scaled by this: 1.5 for a classical long note, under 1 for a lighter one. A note held quite straight sounds pitch-corrected, so it goes no lower than 0.5; for a straight, machine-like line, draw `pexp` down instead. Only the fast swing around a 0.5 s moving average changes, eased in and out over 150 ms at the ends and where a `+` note changes tone, so glides and the note's pitch stay. Not on a `+` note itself. A track whose expression graph prefers the pitch override keeps the model's pitch as sung. Kept in the project as the note's `vibrato_scale`; after changing it on a note that already has pitch, run `load_pitch` with `mode` `all`. |
 | tone | A MIDI number (60 is C4) or a name such as `"F#3"`. |
 | duration | Ticks, or a fraction of a whole note as text: `"1/4"`, `"1/8."` (dotted). |
 | lyric | As typed in the app: `+` continues the previous note, `word[p h o n e m e s]` gives phonemes directly. |

@@ -81,7 +81,7 @@ scripts/openutau-cli.sh render song.ustx --singer /path/to/Chiaki --load-pitch u
 | `ustx SCORE.json --out OUT.ustx` | Writes a project from a small JSON score (`-` reads it from stdin). |
 | `phonemize IN.ustx` | Notes, phonemes and render phrases with their timing. |
 | `render IN.ustx --out OUT.wav` | Renders to wav; the result also carries everything `phonemize` reports. |
-| `mix VOCAL INSTRUMENTAL --out OUT.wav [--preset warm\|bright]` | Puts a rendered vocal over an instrumental: EQ, compression and reverb on the vocal, levels by loudness, a limiter. See [Mixing](#mixing). |
+| `mix VOCAL [INSTRUMENTAL] --out OUT.wav [--preset auto\|warm\|bright] [--space room\|hall]` | Puts a rendered vocal over an instrumental: EQ, compression and reverb on the vocal, levels by loudness, a limiter. See [Mixing](#mixing). |
 | `singers`, `phonemizers [--singer DIR\|ID]`, `expressions --singer DIR\|ID` | What is installed, and what a singer supports. |
 | `help` | Every command and option, as JSON. |
 
@@ -93,10 +93,10 @@ A dry render sounds muffled over a mastered instrumental: CHiAKi's voice has mos
 
 ```sh
 scripts/openutau-cli.sh render song.ustx --singer /path/to/Chiaki --mixdown --load-pitch untuned --seed 1 --out vocal.wav
-scripts/openutau-cli.sh mix vocal.wav inst.wav --out mix.wav            # --preset bright for a dense, loud instrumental
+scripts/openutau-cli.sh mix vocal.wav inst.wav --out mix.wav            # --space hall for a song under 100 BPM
 ```
 
-It sets the vocal to -14.5 LUFS and the instrumental to -13.5 LUFS and limits the sum at -1 dBFS. Show the user the result's `summary` (the levels it set) and any `warning`; keep the dry vocal for changes. What each step does is in the [reference](REFERENCE.md#mix).
+It picks the EQ from the instrumental's loudness (`bright` for a dense, mastered one, `warm` otherwise), sets the vocal to -14.5 LUFS and the instrumental to -13.5 LUFS and limits the sum at -1 dBFS. Leave the instrumental out for an a cappella song. Show the user the result's `summary` (the levels it set) and any `warning`; keep the dry vocal for changes. What each step does is in the [reference](REFERENCE.md#mix).
 
 ### Singers
 

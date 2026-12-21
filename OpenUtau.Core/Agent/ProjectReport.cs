@@ -145,6 +145,9 @@ namespace OpenUtau.Core.Agent {
                     ["end_ms"] = Round(axis.TickPosToMsPos(endTick)),
                     ["phonemes"] = notePhonemes[i],
                 };
+                if (note.vibratoScale != null) {
+                    noteJson["vibrato"] = note.vibratoScale;
+                }
                 if (noteId != null) {
                     noteJson["id"] = noteId(note);
                 }
