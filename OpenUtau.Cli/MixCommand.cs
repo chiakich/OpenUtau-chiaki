@@ -10,35 +10,45 @@ namespace OpenUtau.Cli {
     // The mix command and MCP tool: a rendered vocal over an instrumental, with the tested CHiAKi mix.
     static class MixCommand {
         public const string Summary = "Mix a rendered vocal over an instrumental with the tested CHiAKi mix: EQ, compression, de-essing and a convolution reverb on the vocal, "
-            + "the vocal set to -14.5 LUFS and the instrumental to -13.5 LUFS, then a limiter at -1 dBFS. Writes 44.1 kHz 16-bit stereo wav. "
-            + "Show the user the levels it reports (summary) and any warning.";
+            + "the vocal set to -14.5 LUFS and the instrumental to -13.5 LUFS, then a limiter at -1 dBFS; with no instrumental (a cappella) the vocal alone. "
+            + "Writes 44.1 kHz 16-bit stereo wav. Use space hall for a song under 100 BPM, room otherwise. "
+            + "Show the user the levels and choices it reports (summary) and any warning.";
 
         public static readonly string[] Fields = {
             "vocal: the dry vocal render (wav, mp3, flac or ogg); give the whole song as one file",
-            "instrumental: the instrumental (wav, mp3, flac or ogg)",
+            "instrumental: the instrumental (wav, mp3, flac or ogg); leave it out for an a cappella song",
             "out: the wav file to write",
-            "preset: warm (default) or bright; bright suits a dense, loud instrumental",
+            "preset: auto (default), warm or bright; auto picks bright for an instrumental at -12 LUFS or louder, warm otherwise",
+            "space: room (default) for a song at 100 BPM or faster; hall, a longer and wetter reverb, for a slower one",
         };
 
-        public static JsonObject Run(string vocalPath, string instrumentalPath, string? presetName, string outPath) {
-            VocalMixPreset preset;
+        public static JsonObject Run(string vocalPath, string? instrumentalPath, string? presetName, string? spaceName, string outPath) {
+            VocalMixPreset? preset = null;
+            if (presetName != null && presetName.ToLowerInvariant() != "auto") {
+                try {
+                    preset = VocalMix.ParsePreset(presetName);
+                } catch (ArgumentException) {
+                    throw AgentException.Usage($"--preset must be auto, warm or bright, got \"{presetName}\".");
+                }
+            }
+            VocalMixSpace space;
             try {
-                preset = VocalMix.ParsePreset(presetName ?? "warm");
+                space = VocalMix.ParseSpace(spaceName ?? "room");
             } catch (ArgumentException) {
-                throw AgentException.Usage($"--preset must be warm or bright, got \"{presetName}\".");
+                throw AgentException.Usage($"--space must be room or hall, got \"{spaceName}\".");
             }
             string outFull = Path.GetFullPath(outPath);
-            if (SameFile(outFull, vocalPath) || SameFile(outFull, instrumentalPath)) {
+            if (SameFile(outFull, vocalPath) || (instrumentalPath != null && SameFile(outFull, instrumentalPath))) {
                 throw AgentException.Usage("--out must not be one of the input files.");
             }
             var warnings = new JsonArray();
             var vocal = Read(vocalPath, "Vocal", warnings);
-            var instrumental = Read(instrumentalPath, "Instrumental", warnings);
+            var instrumental = instrumentalPath == null ? null : Read(instrumentalPath, "Instrumental", warnings);
 
             double[][] mix;
             VocalMixResult r;
             try {
-                (mix, r) = VocalMix.Mix(vocal, instrumental, preset);
+                (mix, r) = VocalMix.Mix(vocal, instrumental, preset, space);
             } catch (VocalMixException e) {
                 throw new AgentException(e.Code, e.Message);
             }
@@ -55,9 +65,11 @@ namespace OpenUtau.Cli {
             return new JsonObject {
                 ["ok"] = true,
                 ["command"] = "mix",
-                ["preset"] = preset.ToString().ToLowerInvariant(),
+                ["preset"] = r.Preset.ToString().ToLowerInvariant(),
+                ["preset_auto"] = r.PresetAuto,
+                ["space"] = r.Space.ToString().ToLowerInvariant(),
                 ["path"] = outFull,
-                ["summary"] = $"vocal {Fmt(r.VocalLufs)} LUFS -> {Signed(r.VocalGainDb)} dB, instrumental {Fmt(r.InstrumentalLufs)} LUFS -> {Signed(r.InstrumentalGainDb)} dB",
+                ["summary"] = SummaryLine(r),
                 ["warning"] = r.Warning,
                 ["vocal"] = new JsonObject {
                     ["path"] = Path.GetFullPath(vocalPath),
@@ -65,7 +77,7 @@ namespace OpenUtau.Cli {
                     ["gain_db"] = Round(r.VocalGainDb),
                     ["target_lufs"] = VocalMix.VocalTargetLufs,
                 },
-                ["instrumental"] = new JsonObject {
+                ["instrumental"] = instrumentalPath == null ? null : new JsonObject {
                     ["path"] = Path.GetFullPath(instrumentalPath),
                     ["lufs"] = Round(r.InstrumentalLufs),
                     ["peak_db"] = Round(r.InstrumentalTruePeakDb),
@@ -84,6 +96,15 @@ namespace OpenUtau.Cli {
                 ["warnings"] = warnings,
                 ["diagnostics"] = new JsonArray(),
             };
+        }
+
+        static string SummaryLine(VocalMixResult r) {
+            var line = new StringBuilder($"vocal {Fmt(r.VocalLufs)} LUFS -> {Signed(r.VocalGainDb)} dB");
+            line.Append(r.HasInstrumental
+                ? $", instrumental {Fmt(r.InstrumentalLufs)} LUFS -> {Signed(r.InstrumentalGainDb)} dB"
+                : ", no instrumental");
+            line.Append($"; {r.Preset.ToString().ToLowerInvariant()}{(r.PresetAuto ? " (auto)" : "")}, {r.Space.ToString().ToLowerInvariant()}");
+            return line.ToString();
         }
 
         static double[][] Read(string path, string what, JsonArray warnings) {

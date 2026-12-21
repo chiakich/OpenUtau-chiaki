@@ -32,8 +32,9 @@ For `mix`:
 
 | Option | Meaning |
 | --- | --- |
-| `--out FILE.wav` | Required. 44.1 kHz 16-bit stereo, as long as the longer input. |
-| `--preset warm\|bright` | `warm` (default) or `bright`, for a dense, loud instrumental. |
+| `--out FILE.wav` | Required. 44.1 kHz 16-bit stereo, as long as the instrumental or, if longer, the vocal with its reverb tail. |
+| `--preset auto\|warm\|bright` | `auto` (default) picks `bright` for an instrumental at -12 LUFS or louder (dense and mastered), `warm` otherwise and with no instrumental. |
+| `--space room\|hall` | `room` (default) for a song at 100 BPM or faster; `hall`, a longer, wetter and brighter reverb, for a slower one. |
 
 For every command:
 
@@ -145,11 +146,11 @@ Everything above, plus:
 
 ### `mix`
 
-`mix VOCAL INSTRUMENTAL --out OUT.wav [--preset warm|bright]` puts a rendered vocal over an instrumental with the mix tuned by ear for CHiAKi. Inputs are wav, mp3, flac or ogg at any sample rate; mono is doubled to stereo and anything past two channels is dropped. Give the dry render of the whole song as one file (`render --mixdown`), with harmonies set a few dB under the melody by the project's track volumes. The MCP server has it as the `mix` tool, which runs in the server itself, so it works with `--gui` and `--socket` too.
+`mix VOCAL [INSTRUMENTAL] --out OUT.wav [--preset auto|warm|bright] [--space room|hall]` puts a rendered vocal over an instrumental with the mix tuned by ear for CHiAKi. Without an instrumental (an a cappella song) the processed vocal alone is set to -14.5 LUFS and limited. Inputs are wav, mp3, flac or ogg at any sample rate; mono is doubled to stereo and anything past two channels is dropped. Give the dry render of the whole song as one file (`render --mixdown`), with harmonies set a few dB under the melody by the project's track volumes. The MCP server has it as the `mix` tool, which runs in the server itself, so it works with `--gui` and `--socket` too.
 
 What it does, in order:
 
-1. On the vocal: a 2-pole highpass at 80 Hz and the preset's EQ, then a compressor (threshold -18 dB, 3:1, attack 5 ms, release 120 ms, RMS detection, 9 dB soft knee), then a de-esser (the band above 5 kHz turned down 4:1, at most 8 dB, while it is within 6 dB of the whole voice: sibilants, not bright vowels), then a convolution reverb (1.6 s of decaying noise after a 50 ms pre-delay, its return filtered to 200 Hz–5 kHz) added under the dry signal.
+1. On the vocal: a 2-pole highpass at 80 Hz and the preset's EQ, then a compressor (threshold -18 dB, 3:1, attack 5 ms, release 120 ms, RMS detection, 9 dB soft knee), then a de-esser (the band above 5 kHz turned down 4:1, at most 8 dB, while it is within 6 dB of the whole voice: sibilants, not bright vowels), then a convolution reverb after a 50 ms pre-delay, added under the dry signal. `room` is 1.6 s of noise fading as exp(-5t) (about 1.4 s to -60 dB), its return filtered to 200 Hz–5 kHz. `hall` decays over 3 s to -60 dB, is 6 dB wetter at the same reverb energy, and its return reaches 9 kHz. The tail is kept after the vocal ends, until it falls below -80 dBFS.
 
    | Preset | EQ |
    | --- | --- |
@@ -165,27 +166,31 @@ The result:
 {
   "ok": true,
   "command": "mix",
-  "preset": "warm",
+  "preset": "bright",
+  "preset_auto": true,
+  "space": "room",
   "path": "/abs/mix.wav",
-  "summary": "vocal -18.7 LUFS -> +4.2 dB, instrumental -7.0 LUFS -> -6.5 dB",
+  "summary": "vocal -19.4 LUFS -> +4.9 dB, instrumental -7.0 LUFS -> -6.5 dB; bright (auto), room",
   "warning": null,
-  "vocal": {"path": "/abs/vocal.wav", "lufs": -18.73, "gain_db": 4.23, "target_lufs": -14.5},
+  "vocal": {"path": "/abs/vocal.wav", "lufs": -19.37, "gain_db": 4.87, "target_lufs": -14.5},
   "instrumental": {"path": "/abs/inst.wav", "lufs": -7.03, "peak_db": 1.93, "gain_db": -6.47, "target_lufs": -13.5},
-  "output": {"lufs": -11.01, "peak_db": -1.01, "limiter_db": -0.89, "sample_rate": 44100, "channels": 2,
+  "output": {"lufs": -11.03, "peak_db": -1.01, "limiter_db": -1.12, "sample_rate": 44100, "channels": 2,
              "bits": 16, "duration_ms": 142588}
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `summary` | The levels in one line, to show the user. |
+| `summary` | The levels, preset and space in one line, to show the user. |
+| `preset`, `preset_auto` | The EQ used, and whether `auto` chose it. |
+| `instrumental` | `null` when there was none. |
 | `vocal.lufs` | Loudness of the processed vocal (after EQ, compression and reverb), measured in stereo; `gain_db` brings it to `target_lufs`. |
 | `instrumental.peak_db` | The instrumental's true peak in dBTP, before its gain. |
 | `warning` | Set when `instrumental.peak_db` is more than 14 dB above `instrumental.lufs`: the limiter will squash the mix. With an instrumental of your own, turn down the kick and percussion and mix again. Otherwise `null`. |
 | `output.limiter_db` | The most the limiter turned the mix down, in dB. |
 | `warnings[]` | Things done differently from what was asked: an input with more than two channels, of which only the first two are used. |
 
-Errors: `file_not_found` and `unreadable_audio` for an input, `silent_input` for one that never rises above -70 LUFS, `write_failed` for the output, and `usage` for a wrong preset or an `--out` that is one of the inputs.
+Errors: `file_not_found` and `unreadable_audio` for an input, `silent_input` for one that never rises above -70 LUFS, `write_failed` for the output, and `usage` for a wrong preset or space or an `--out` that is one of the inputs.
 
 ### `ustx`
 

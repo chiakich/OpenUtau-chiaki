@@ -205,8 +205,66 @@ namespace OpenUtau.Cli {
             using var reader = new WaveFileReader(output);
             Assert.Equal(44100, reader.WaveFormat.SampleRate);
             Assert.Equal(2, reader.WaveFormat.Channels);
-            // As long as the longer input.
-            Assert.Equal(5.0, reader.TotalTime.TotalSeconds, 2);
+            // As long as the instrumental, or the vocal's reverb tail where it rings on past it.
+            Assert.InRange(reader.TotalTime.TotalSeconds, 5.0, 4.0 + 0.05 + 1.6);
+        }
+
+        [Fact]
+        public void AutoPresetFollowsTheInstrumentalLoudness() {
+            Assert.Equal(VocalMixPreset.Bright, VocalMix.AutoPreset(-7.0));
+            Assert.Equal(VocalMixPreset.Bright, VocalMix.AutoPreset(-12.0));
+            Assert.Equal(VocalMixPreset.Warm, VocalMix.AutoPreset(-21.0));
+            string dir = TempDir();
+            var (vocal, instrumental) = WriteInputs(dir);
+            var result = CliProcess.Run("mix", vocal, instrumental, "--out", Path.Combine(dir, "mix.wav"));
+            Assert.True(result.ExitCode == 0, result.Stderr);
+            var json = result.Json();
+            Assert.True(json.GetProperty("preset_auto").GetBoolean());
+            Assert.Equal("room", json.GetProperty("space").GetString());
+            string expected = json.GetProperty("instrumental").GetProperty("lufs").GetDouble() >= VocalMix.BrightFromLufs ? "bright" : "warm";
+            Assert.Equal(expected, json.GetProperty("preset").GetString());
+            Assert.EndsWith($"; {expected} (auto), room", json.GetProperty("summary").GetString());
+        }
+
+        [Fact]
+        public void HallKeepsALongerTail() {
+            string dir = TempDir();
+            var (vocal, _) = WriteInputs(dir);
+            double Seconds(string space) {
+                string output = Path.Combine(dir, space + ".wav");
+                var result = CliProcess.Run("mix", vocal, "--space", space, "--out", output);
+                Assert.True(result.ExitCode == 0, result.Stderr);
+                Assert.Equal(space, result.Json().GetProperty("space").GetString());
+                using var reader = new WaveFileReader(output);
+                return reader.TotalTime.TotalSeconds;
+            }
+            double room = Seconds("room"), hall = Seconds("hall");
+            // The 4 s vocal's last note ends at 3.7 s; its reverb rings on past the input.
+            Assert.True(room > 4.0, $"room {room}");
+            Assert.True(hall > room + 1, $"room {room}, hall {hall}");
+            Assert.True(hall <= 4.0 + 0.05 + VocalMix.HallSeconds, $"hall {hall}");
+        }
+
+        [Fact]
+        public void MixesACappella() {
+            string dir = TempDir();
+            var (vocal, _) = WriteInputs(dir);
+            var result = CliProcess.Run("mix", vocal, "--out", Path.Combine(dir, "mix.wav"));
+            Assert.True(result.ExitCode == 0, result.Stderr);
+            var json = result.Json();
+            Assert.Equal(JsonValueKind.Null, json.GetProperty("instrumental").ValueKind);
+            Assert.Equal("warm", json.GetProperty("preset").GetString());
+            Assert.Contains("no instrumental", json.GetProperty("summary").GetString());
+            Assert.Equal(-14.5, json.GetProperty("output").GetProperty("lufs").GetDouble(), 0);
+        }
+
+        [Fact]
+        public void RejectsAnUnknownSpace() {
+            string dir = TempDir();
+            var (vocal, instrumental) = WriteInputs(dir);
+            var result = CliProcess.Run("mix", vocal, instrumental, "--space", "cave", "--out", Path.Combine(dir, "mix.wav"));
+            Assert.NotEqual(0, result.ExitCode);
+            Assert.Contains("--space must be room or hall", result.Stdout + result.Stderr);
         }
 
         [Fact]

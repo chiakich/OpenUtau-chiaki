@@ -49,8 +49,10 @@ ou/OpenUtau.Cli render song.ustx --singer ou/Singers/Chiaki --mixdown --load-pit
 ou/OpenUtau.Cli mix vocal.wav inst.wav --out mix.wav
 ```
 
-- `warm` is the default; `--preset bright` suits a dense, loud instrumental.
-- Show the user the result's `summary` (the vocal and instrumental levels) and its `warning`, if any. A warning means the instrumental's peaks are high; with one you made yourself, turn down the kick and percussion and mix again.
+- For a song under 100 BPM add `--space hall`, a longer and wetter reverb; faster songs keep the default `room`.
+- The EQ preset is chosen from the instrumental's loudness; leave `--preset` out unless the user asks for warmer or brighter.
+- An a cappella song: leave the instrumental out.
+- Show the user the result's `summary` (the levels, preset and space) and its `warning`, if any. A warning means the instrumental's peaks are high; with one you made yourself, turn down the kick and percussion and mix again.
 - Keep the dry vocal: to change the mix, run `mix` again on it. Ask whether she should sound brighter or warmer.
 - Mixing another way (short delays or `aecho` make her sound grainy)? Tell the user, so they know it is not the tested mix.
 

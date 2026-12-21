@@ -9,8 +9,9 @@ namespace OpenUtau.Core.SignalChain.Mixing {
         // Decaying stereo noise after a pre-delay, as ffmpeg's anoisesrc (seeds 1 and 2) times
         // exp(-5t); the same every run. Unfiltered: the original script's highpass and lowpass here
         // never ran (aeval's output layout names no channels), so filter the wet signal instead.
-        public static double[][] NoiseImpulse(int sampleRate = 44100, double preDelayMs = 20) {
-            int length = (int)Math.Round(1.6 * sampleRate);
+        public static double[][] NoiseImpulse(int sampleRate = 44100, double preDelayMs = 20, double seconds = 1.6,
+                double decayPerSecond = 5.0) {
+            int length = (int)Math.Round(seconds * sampleRate);
             int delay = (int)Math.Round(preDelayMs * sampleRate / 1000);
             var ir = new double[2][];
             for (int c = 0; c < 2; c++) {
@@ -18,7 +19,7 @@ namespace OpenUtau.Core.SignalChain.Mixing {
                 var x = new double[length];
                 for (int i = 0; i < length; i++) {
                     double white = 2 * ((double)rng.Next() / 0xffffffff) - 1;
-                    x[i] = white * Math.Exp(-5.0 * i / sampleRate);
+                    x[i] = white * Math.Exp(-decayPerSecond * i / sampleRate);
                 }
                 ir[c] = new double[delay + length];
                 Array.Copy(x, 0, ir[c], delay, length);
