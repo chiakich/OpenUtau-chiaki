@@ -1,14 +1,14 @@
 {
   "name": "Chiaki",
   "repo": "chiakic/chiaki-diffsinger",
-  "revision": "v1.8",
+  "revision": "v1.8.2",
   "asset": "Chiaki.zip",
-  "sha256": "ff2579d02554d253ee95b4e53d16a0918d82afeed23ad35b7a0ea904c8b9c89e",
+  "sha256": "e14b743a197293626a57791ddd7fc0705291ea8d33ba6c3e42e08ca326096087",
   "vocoder": {
     "repo": "chiakic/chiaki-vocoder",
-    "revision": "2026.12.1",
-    "asset": "chiaki_vocoder_2026.12.1.onnx",
-    "path": "dsvocoder/chiaki_vocoder_2026.12.1.onnx",
-    "sha256": "3880a7bf207da0f02b1f33c5db790f00e62a1cf15789d80298a3652e1fed71eb"
+    "revision": "2026.12.2",
+    "asset": "chiaki_vocoder_2026.12.2.onnx",
+    "path": "dsvocoder/chiaki_vocoder_2026.12.2.onnx",
+    "sha256": "9f322589d0cd2c7094764098702a0b948276bc7b6fc7eab6c5b3abea8c09d0d4"
   }
 }
