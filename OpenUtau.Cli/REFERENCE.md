@@ -183,6 +183,7 @@ The result:
 | `instrumental.peak_db` | The instrumental's true peak in dBTP, before its gain. |
 | `warning` | Set when `instrumental.peak_db` is more than 14 dB above `instrumental.lufs`: the limiter will squash the mix. With an instrumental of your own, turn down the kick and percussion and mix again. Otherwise `null`. |
 | `output.limiter_db` | The most the limiter turned the mix down, in dB. |
+| `warnings[]` | Things done differently from what was asked: an input with more than two channels, of which only the first two are used. |
 
 Errors: `file_not_found` and `unreadable_audio` for an input, `silent_input` for one that never rises above -70 LUFS, `write_failed` for the output, and `usage` for a wrong preset or an `--out` that is one of the inputs.
 

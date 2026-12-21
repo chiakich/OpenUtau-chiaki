@@ -29,8 +29,9 @@ namespace OpenUtau.Cli {
             if (outFull == Path.GetFullPath(vocalPath) || outFull == Path.GetFullPath(instrumentalPath)) {
                 throw AgentException.Usage("--out must not be one of the input files.");
             }
-            var vocal = Read(vocalPath, "Vocal");
-            var instrumental = Read(instrumentalPath, "Instrumental");
+            var warnings = new JsonArray();
+            var vocal = Read(vocalPath, "Vocal", warnings);
+            var instrumental = Read(instrumentalPath, "Instrumental", warnings);
 
             double[][] mix;
             VocalMixResult r;
@@ -78,16 +79,21 @@ namespace OpenUtau.Cli {
                     ["bits"] = 16,
                     ["duration_ms"] = Math.Round(r.Samples * 1000.0 / VocalMix.SampleRate),
                 },
+                ["warnings"] = warnings,
+                ["diagnostics"] = new JsonArray(),
             };
         }
 
-        static double[][] Read(string path, string what) {
+        static double[][] Read(string path, string what, JsonArray warnings) {
             if (!File.Exists(path)) {
                 throw new AgentException("file_not_found", $"{what} not found: {path}");
             }
             double[][] samples;
             try {
-                samples = VocalMix.ReadStereo(path, out _);
+                samples = VocalMix.ReadStereo(path, out int channels);
+                if (channels > 2) {
+                    warnings.Add($"{what} has {channels} channels; only the first two were used.");
+                }
             } catch (Exception e) {
                 throw new AgentException("unreadable_audio", $"{what} could not be read as audio (wav, mp3, flac or ogg): {path}: {e.Message}");
             }

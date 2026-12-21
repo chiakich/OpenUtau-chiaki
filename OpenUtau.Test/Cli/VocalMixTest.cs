@@ -142,12 +142,44 @@ namespace OpenUtau.Cli {
             Assert.Equal(-13.5, inst.GetProperty("lufs").GetDouble() + inst.GetProperty("gain_db").GetDouble(), 1);
             Assert.True(inst.TryGetProperty("peak_db", out _));
             Assert.True(json.GetProperty("output").GetProperty("peak_db").GetDouble() <= -0.9);
+            Assert.Equal(0, json.GetProperty("warnings").GetArrayLength());
 
             using var reader = new WaveFileReader(output);
             Assert.Equal(44100, reader.WaveFormat.SampleRate);
             Assert.Equal(2, reader.WaveFormat.Channels);
             // As long as the longer input.
             Assert.Equal(5.0, reader.TotalTime.TotalSeconds, 2);
+        }
+
+        [Fact]
+        public void ReadsExtensibleWav() {
+            // What ffmpeg writes for 24-bit files: the same noise must read as it does from a plain wav.
+            string dir = TempDir();
+            var (vocal, _) = WriteInputs(dir);
+            string plain = Path.Combine(dir, "inst 16.wav"), extensible = Path.Combine(dir, "inst 24.wav");
+            using (var w16 = new WaveFileWriter(plain, new WaveFormat(48000, 16, 2)))
+            using (var w24 = new WaveFileWriter(extensible, new WaveFormatExtensible(48000, 24, 2))) {
+                var rng = new Random(4);
+                var frame = new byte[6];
+                for (int i = 0; i < 48000 * 3; i++) {
+                    int v = (int)((rng.NextDouble() - 0.5) * 0.3 * 32767);
+                    w16.WriteSample(v / 32768f);
+                    w16.WriteSample(v / 32768f);
+                    int v24 = v << 8;
+                    for (int c = 0; c < 2; c++) {
+                        frame[c * 3] = (byte)v24;
+                        frame[c * 3 + 1] = (byte)(v24 >> 8);
+                        frame[c * 3 + 2] = (byte)(v24 >> 16);
+                    }
+                    w24.Write(frame, 0, 6);
+                }
+            }
+            double Lufs(string instrumental) {
+                var result = CliProcess.Run("mix", vocal, instrumental, "--out", Path.Combine(dir, "mix.wav"));
+                Assert.True(result.ExitCode == 0, result.Stderr);
+                return result.Json().GetProperty("instrumental").GetProperty("lufs").GetDouble();
+            }
+            Assert.Equal(Lufs(plain), Lufs(extensible), 2);
         }
 
         [Fact]
