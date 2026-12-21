@@ -297,6 +297,39 @@ namespace OpenUtau.Cli {
             var viaFile = CliProcess.Run("mix", vocal, instrumental, "--out", link);
             Assert.Equal(2, viaFile.ExitCode);
             Assert.Equal(before, File.ReadAllBytes(vocal));
+
+            // ".." after a link climbs from where the link led, as the OS reads it.
+            string far = Path.Combine(dir, "far");
+            Directory.CreateDirectory(Path.Combine(far, "x"));
+            string farVocal = Path.Combine(far, "vocal.wav");
+            File.Copy(vocal, farVocal);
+            Directory.CreateSymbolicLink(Path.Combine(dir, "lx"), Path.Combine(far, "x"));
+            var viaDotDot = CliProcess.Run("mix", Path.Combine(dir, "lx", "..", "vocal.wav"), instrumental, "--out", farVocal);
+            Assert.Equal(2, viaDotDot.ExitCode);
+            Assert.Equal(before, File.ReadAllBytes(farVocal));
+        }
+
+        [Fact]
+        public void OutputDifferingOnlyInUnicodeNormalizationIsRefusedOnMac() {
+            if (!OperatingSystem.IsMacOS()) {
+                return;
+            }
+            string dir = TempDir();
+            var (vocal, instrumental) = WriteInputs(dir);
+            string nfc = Path.Combine(dir, "caf\u00e9.wav");
+            File.Move(vocal, nfc);
+            var result = CliProcess.Run("mix", nfc, instrumental, "--out", Path.Combine(dir, "cafe\u0301.wav"));
+            Assert.Equal(2, result.ExitCode);
+        }
+
+        [Fact]
+        public void WritesAnOutputWithALongName() {
+            string dir = TempDir();
+            var (vocal, instrumental) = WriteInputs(dir);
+            string output = Path.Combine(dir, new string('m', 230) + ".wav");
+            var result = CliProcess.Run("mix", vocal, instrumental, "--out", output);
+            Assert.True(result.ExitCode == 0, result.Stderr);
+            Assert.True(File.Exists(output));
         }
 
         [Fact]

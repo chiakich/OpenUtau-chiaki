@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Text.Json.Nodes;
 using OpenUtau.Core.Agent;
 using OpenUtau.Core.SignalChain.Mixing;
@@ -106,7 +108,8 @@ namespace OpenUtau.Cli {
         // Written beside the target and renamed over it, so a failed write leaves the previous mix,
         // and a rename never follows a link at the target into an input.
         static void WriteReplacing(string outFull, double[][] mix) {
-            string temp = Path.Combine(Path.GetDirectoryName(outFull)!, $".{Path.GetFileName(outFull)}.{Guid.NewGuid():N}.tmp");
+            // A short fixed name: one built from the target's could pass the file name limit.
+            string temp = Path.Combine(Path.GetDirectoryName(outFull)!, $".mix-{Guid.NewGuid():N}"[..13] + ".tmp");
             try {
                 VocalMix.WriteWav16(temp, mix);
                 File.Move(temp, outFull, overwrite: true);
@@ -118,32 +121,65 @@ namespace OpenUtau.Cli {
         }
 
         static bool SameFile(string a, string b) {
+            string ca = Canonical(a), cb = Canonical(b);
+            if (OperatingSystem.IsMacOS()) {
+                // APFS and HFS+ match names regardless of Unicode normalization.
+                ca = ca.Normalize(NormalizationForm.FormC);
+                cb = cb.Normalize(NormalizationForm.FormC);
+            }
             var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-            return string.Equals(Canonical(a, 0), Canonical(b, 0), comparison);
+            return string.Equals(ca, cb, comparison);
         }
 
-        // The full path with every symbolic link along it resolved.
-        static string Canonical(string path, int depth) {
-            string full = Path.GetFullPath(path);
-            if (depth > 32) {
-                return full;
+        static readonly char[] Separators = { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
+
+        // The absolute path with every symbolic link resolved, walked one component at a time as the
+        // OS does: ".." applies to where a link led, not to the text before it.
+        static string Canonical(string path) {
+            string absolute = Path.IsPathFullyQualified(path) ? path : Path.Combine(Directory.GetCurrentDirectory(), path);
+            if (!Path.IsPathFullyQualified(absolute)) {
+                absolute = Path.GetFullPath(path);
             }
-            string root = Path.GetPathRoot(full) ?? "";
-            string current = root;
-            var parts = full.Substring(root.Length).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < parts.Length; i++) {
-                current = Path.Combine(current, parts[i]);
-                FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
-                string? target;
-                try {
-                    target = info.LinkTarget;
-                } catch (IOException) {
-                    target = null;
+            string current = Path.GetPathRoot(absolute)!;
+            var pending = new Stack<string>();
+            void Push(string p, int skip) {
+                var parts = p.Substring(skip).Split(Separators, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = parts.Length - 1; i >= 0; i--) {
+                    pending.Push(parts[i]);
                 }
-                if (target != null) {
-                    string resolved = Path.GetFullPath(target, Path.GetDirectoryName(current) ?? root);
-                    string rest = string.Join(Path.DirectorySeparatorChar, parts, i + 1, parts.Length - i - 1);
-                    return Canonical(rest.Length == 0 ? resolved : Path.Combine(resolved, rest), depth + 1);
+            }
+            Push(absolute, current.Length);
+            int links = 0;
+            while (pending.Count > 0) {
+                string part = pending.Pop();
+                if (part == ".") {
+                    continue;
+                }
+                if (part == "..") {
+                    current = Path.GetDirectoryName(current) ?? current;
+                    continue;
+                }
+                string next = Path.Combine(current, part);
+                string? target = null;
+                if (links < 40) {
+                    try {
+                        FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
+                        target = info.LinkTarget;
+                    } catch (IOException) {
+                    } catch (UnauthorizedAccessException) {
+                    }
+                }
+                if (target == null) {
+                    current = next;
+                    continue;
+                }
+                links++;
+                if (Path.IsPathRooted(target)) {
+                    string root = Path.GetPathRoot(target)!;
+                    current = root.Length > 0 && Path.IsPathFullyQualified(root) ? root : Path.GetPathRoot(current)!;
+                    Push(target, root.Length);
+                } else {
+                    Push(target, 0);
                 }
             }
             return current;
