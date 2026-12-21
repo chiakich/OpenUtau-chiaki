@@ -149,7 +149,7 @@ Everything above, plus:
 
 What it does, in order:
 
-1. On the vocal: a 2-pole highpass at 80 Hz and the preset's EQ, then a compressor (threshold -18 dB, 3:1, attack 5 ms, release 120 ms, RMS detection, 9 dB soft knee), then a convolution reverb (1.6 s of decaying noise after a 20 ms pre-delay) added under the dry signal.
+1. On the vocal: a 2-pole highpass at 80 Hz and the preset's EQ, then a compressor (threshold -18 dB, 3:1, attack 5 ms, release 120 ms, RMS detection, 9 dB soft knee), then a de-esser (the band above 5 kHz turned down 4:1, at most 8 dB, while it is within 6 dB of the whole voice: sibilants, not bright vowels), then a convolution reverb (1.6 s of decaying noise after a 50 ms pre-delay, its return filtered to 200 Hz–5 kHz) added under the dry signal.
 
    | Preset | EQ |
    | --- | --- |
@@ -167,11 +167,11 @@ The result:
   "command": "mix",
   "preset": "warm",
   "path": "/abs/mix.wav",
-  "summary": "vocal -18.5 LUFS -> +4.0 dB, instrumental -7.0 LUFS -> -6.5 dB",
+  "summary": "vocal -18.7 LUFS -> +4.2 dB, instrumental -7.0 LUFS -> -6.5 dB",
   "warning": null,
-  "vocal": {"path": "/abs/vocal.wav", "lufs": -18.53, "gain_db": 4.03, "target_lufs": -14.5},
+  "vocal": {"path": "/abs/vocal.wav", "lufs": -18.73, "gain_db": 4.23, "target_lufs": -14.5},
   "instrumental": {"path": "/abs/inst.wav", "lufs": -7.03, "peak_db": 1.93, "gain_db": -6.47, "target_lufs": -13.5},
-  "output": {"lufs": -11.01, "peak_db": -1.01, "limiter_db": -1.0, "sample_rate": 44100, "channels": 2,
+  "output": {"lufs": -11.01, "peak_db": -1.01, "limiter_db": -0.89, "sample_rate": 44100, "channels": 2,
              "bits": 16, "duration_ms": 142588}
 }
 ```

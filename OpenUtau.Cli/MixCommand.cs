@@ -7,7 +7,7 @@ using OpenUtau.Core.SignalChain.Mixing;
 namespace OpenUtau.Cli {
     // The mix command and MCP tool: a rendered vocal over an instrumental, with the tested CHiAKi mix.
     static class MixCommand {
-        public const string Summary = "Mix a rendered vocal over an instrumental with the tested CHiAKi mix: EQ, compression and a convolution reverb on the vocal, "
+        public const string Summary = "Mix a rendered vocal over an instrumental with the tested CHiAKi mix: EQ, compression, de-essing and a convolution reverb on the vocal, "
             + "the vocal set to -14.5 LUFS and the instrumental to -13.5 LUFS, then a limiter at -1 dBFS. Writes 44.1 kHz 16-bit stereo wav. "
             + "Show the user the levels it reports (summary) and any warning.";
 

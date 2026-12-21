@@ -89,7 +89,7 @@ Options, the score format and every result field are in the [reference](REFERENC
 
 ### Mixing
 
-A dry render sounds muffled over a mastered instrumental: CHiAKi's voice has most of its energy below 1 kHz. `mix` gives it the treatment tuned by ear against a professionally mixed reference:
+A dry render sounds muffled over a mastered instrumental: CHiAKi's voice has most of its energy below 1 kHz. `mix` gives it the treatment tuned by ear against a professionally mixed reference (EQ, compression, de-essing and reverb):
 
 ```sh
 scripts/openutau-cli.sh render song.ustx --mixdown --load-pitch untuned --seed 1 --out vocal.wav

@@ -26,15 +26,19 @@ namespace OpenUtau.Core.SignalChain.Mixing {
         public string? Warning;
     }
 
-    // The CHiAKi mix, tuned by ear against a professional reference: EQ, compression and a
-    // convolution reverb on the dry vocal, then both stems set by loudness and limited.
-    // It reproduces the ffmpeg script once published in the voicebank's agent guide.
+    // The CHiAKi mix, tuned by ear against a professional reference: EQ, compression, de-essing and a
+    // filtered convolution reverb on the dry vocal, then both stems set by loudness and limited.
+    // It grew out of the ffmpeg script once published in the voicebank's agent guide; the de-esser,
+    // the reverb's filters and its 50 ms pre-delay were then chosen by A/B listening.
     public static class VocalMix {
         public const int SampleRate = 44100;
         public const double VocalTargetLufs = -14.5;
         public const double InstrumentalTargetLufs = -13.5;
         public const double Ceiling = 0.89;
         public const double WetGainDb = 28.5;
+        public const double ReverbPreDelayMs = 50;
+        public const double ReverbHighPassHz = 200;
+        public const double ReverbLowPassHz = 5000;
         public const double PeakWarningDb = 14;
 
         public static VocalMixPreset ParsePreset(string name) {
@@ -68,7 +72,7 @@ namespace OpenUtau.Core.SignalChain.Mixing {
 
         public static KneeCompressor Compressor(int sampleRate = SampleRate) => new KneeCompressor(sampleRate, -18, 3, 5, 120);
 
-        // EQ, compression, then dry plus reverb. Stereo, 44.1 kHz, the same length as the input.
+        // EQ, compression and de-essing, then dry plus reverb. Stereo, 44.1 kHz, the same length as the input.
         public static double[][] ProcessVocal(double[][] vocal, VocalMixPreset preset, double[][]? impulse = null) {
             var dry = new[] { (double[])vocal[0].Clone(), (double[])vocal[1].Clone() };
             foreach (var filter in Equalizer(preset)) {
@@ -76,10 +80,15 @@ namespace OpenUtau.Core.SignalChain.Mixing {
                 filter.Process(dry[1]);
             }
             Compressor().Process(dry, 0, dry[0].Length);
-            var ir = impulse ?? ConvolutionReverb.NoiseImpulse(SampleRate);
+            new DeEsser(SampleRate).Process(dry, 0, dry[0].Length);
+            var ir = impulse ?? ConvolutionReverb.NoiseImpulse(SampleRate, ReverbPreDelayMs);
             ir = new[] { (double[])ir[0].Clone(), (double[])ir[Math.Min(1, ir.Length - 1)].Clone() };
             ConvolutionReverb.NormalizeL1(ir);
             var wet = ConvolutionReverb.Convolve(dry, ir);
+            foreach (var channel in wet) {
+                Biquad.HighPass(SampleRate, ReverbHighPassHz).Process(channel);
+                Biquad.LowPass(SampleRate, ReverbLowPassHz).Process(channel);
+            }
             double wetGain = Math.Pow(10, WetGainDb / 20);
             for (int c = 0; c < 2; c++) {
                 for (int i = 0; i < dry[c].Length; i++) {

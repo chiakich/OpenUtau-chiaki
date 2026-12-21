@@ -62,14 +62,28 @@ namespace OpenUtau.Cli {
         }
 
         [Fact]
+        public void DeEsserCutsSibilantsOnly() {
+            var rng = new Random(5);
+            // A vowel-like tone, then a hiss-like burst whose energy is all above 5 kHz.
+            var hiss = Enumerable.Range(0, 44100).Select(_ => rng.NextDouble() - 0.5).ToArray();
+            Biquad.HighPass(44100, 7000).Process(hiss);
+            var x = Enumerable.Range(0, 88200).Select(i => i < 44100 ? 0.3 * Math.Sin(2 * Math.PI * 440 * i / 44100) : hiss[i - 44100]).ToArray();
+            var channels = new[] { (double[])x.Clone(), (double[])x.Clone() };
+            new DeEsser(44100).Process(channels, 0, x.Length);
+            double Rms(double[] v, int from, int to) => Math.Sqrt(v.Skip(from).Take(to - from).Sum(s => s * s) / (to - from));
+            Assert.Equal(0, 20 * Math.Log10(Rms(channels[0], 22050, 44100) / Rms(x, 22050, 44100)), 1);
+            Assert.InRange(20 * Math.Log10(Rms(channels[0], 66150, 88200) / Rms(x, 66150, 88200)), -8.1, -4);
+        }
+
+        [Fact]
         public void ReverbImpulseIsFfmpegsNoise() {
-            var ir = ConvolutionReverb.NoiseImpulse();
-            Assert.Equal(882 + 70560, ir[0].Length);
-            Assert.All(ir[0].Take(882), v => Assert.Equal(0, v));
+            var ir = ConvolutionReverb.NoiseImpulse(44100, VocalMix.ReverbPreDelayMs);
+            Assert.Equal(2205 + 70560, ir[0].Length);
+            Assert.All(ir[0].Take(2205), v => Assert.Equal(0, v));
             // anoisesrc=c=white:seed=1 starts -0.82898699, 0.89267273.
-            Assert.Equal(-0.82898699, ir[0][882], 7);
-            Assert.Equal(0.89267273 * Math.Exp(-5.0 / 44100), ir[0][883], 7);
-            Assert.NotEqual(ir[0][900], ir[1][900]);
+            Assert.Equal(-0.82898699, ir[0][2205], 7);
+            Assert.Equal(0.89267273 * Math.Exp(-5.0 / 44100), ir[0][2206], 7);
+            Assert.NotEqual(ir[0][3000], ir[1][3000]);
         }
 
         [Fact]

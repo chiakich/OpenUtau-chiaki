@@ -6,13 +6,12 @@ using FftFlat;
 
 namespace OpenUtau.Core.SignalChain.Mixing {
     public static class ConvolutionReverb {
-        // Decaying stereo noise with a 20 ms pre-delay, as ffmpeg's anoisesrc (seeds 1 and 2) times
-        // exp(-5t); the same every run. The tested script also asked for highpass=f=200 and
-        // lowpass=f=5000, but ffmpeg skipped them (aeval's output layout names no channels), so
-        // the reverb that was approved by ear is unfiltered.
-        public static double[][] NoiseImpulse(int sampleRate = 44100) {
+        // Decaying stereo noise after a pre-delay, as ffmpeg's anoisesrc (seeds 1 and 2) times
+        // exp(-5t); the same every run. Unfiltered: the original script's highpass and lowpass here
+        // never ran (aeval's output layout names no channels), so filter the wet signal instead.
+        public static double[][] NoiseImpulse(int sampleRate = 44100, double preDelayMs = 20) {
             int length = (int)Math.Round(1.6 * sampleRate);
-            int delay = (int)Math.Round(0.02 * sampleRate);
+            int delay = (int)Math.Round(preDelayMs * sampleRate / 1000);
             var ir = new double[2][];
             for (int c = 0; c < 2; c++) {
                 var rng = new Lfg((uint)(c + 1));
