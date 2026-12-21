@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia.Media;
 using Avalonia.Threading;
+using OpenUtau.App.Services;
 using OpenUtau.Core;
 using OpenUtau.Core.Util;
 using ReactiveUI.SourceGenerators;
@@ -16,7 +17,7 @@ namespace OpenUtau.App.ViewModels {
         public const string UpdateRepoUrl = "https://github.com/chiakich/OpenUtau-chiaki";
         public const string UpdateReleasesUrl = UpdateRepoUrl + "/releases";
         public const string IssuesUrl = UpdateRepoUrl + "/issues";
-        // The update repo is private, so Velopack needs a GitHub token to list its releases.
+        // Optional: a GitHub token raises the API's rate limit for listing releases.
         public const string UpdateTokenEnvVar = "OPENUTAU_CHIAKI_GITHUB_TOKEN";
         public const string VelopackPackId = "OpenUtau.Chiaki";
 
@@ -57,9 +58,13 @@ namespace OpenUtau.App.ViewModels {
                 return null;
             }
             var token = Environment.GetEnvironmentVariable(UpdateTokenEnvVar);
-            var source = new GithubSource(UpdateRepoUrl,
+            IUpdateSource source = new GithubSource(UpdateRepoUrl,
                 accessToken: string.IsNullOrWhiteSpace(token) ? null : token,
                 prerelease: Preferences.Default.Beta);
+            // Betas are prereleases, never the latest release, so the fallback has no feed for them.
+            if (!Preferences.Default.Beta) {
+                source = new FallbackUpdateSource(source, UpdateRepoUrl);
+            }
             var options = new UpdateOptions {
                 ExplicitChannel = GetVelopackChannel(),
                 AllowVersionDowngrade = true,
