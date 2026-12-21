@@ -17,7 +17,8 @@ namespace OpenUtau.Cli {
         static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
         static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(10);
 
-        sealed record Tool(string Name, string Op, bool ReadOnly, JsonObject Properties, string[] Required);
+        // A local tool runs in this process instead of going to the session, so it works with any session.
+        sealed record Tool(string Name, string Op, bool ReadOnly, JsonObject Properties, string[] Required, bool Local = false);
 
         static JsonObject P(string type) => new JsonObject { ["type"] = type };
         static JsonObject Tone() => new JsonObject { ["type"] = new JsonArray("integer", "string") };
@@ -69,6 +70,9 @@ namespace OpenUtau.Cli {
             new Tool("list_singers", "singers", true, Props(), new string[0]),
             new Tool("list_phonemizers", "phonemizers", true, Props(("singer", P("string")), ("query", P("string")), ("lyrics", new JsonObject { ["type"] = "array", ["items"] = P("string") })), new string[0]),
             new Tool("list_expressions", "expressions", true, Props(("singer", P("string")), ("track", P("integer"))), new string[0]),
+            new Tool("mix", "mix", false, Props(("vocal", P("string")), ("instrumental", P("string")), ("out", P("string")),
+                ("preset", new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("warm", "bright") })),
+                new[] { "vocal", "instrumental", "out" }, Local: true),
         };
 
         readonly Func<string, string> send;
@@ -202,7 +206,7 @@ namespace OpenUtau.Cli {
                 },
                 ["instructions"] = $"Singing synthesis with OpenUtau (the Chiaki fork, not the official app) and DiffSinger voicebanks. {where} "
                     + "Start with status, and list_singers before choosing a singer. Notes have ids; get_notes returns them with the phonemes "
-                    + "they are sung with. Every reply is JSON with ok, revision, warnings and diagnostics, and error {code, message} when ok is false. "
+                    + "they are sung with. To finish a song, render the vocal and put it over the instrumental with mix, the tested mix for this voice. Every reply is JSON with ok, revision, warnings and diagnostics, and error {code, message} when ok is false. "
                     + ToolNames($"{help["units"]} {help["revisions"]} {help["tips"]}"),
             };
         }
@@ -216,10 +220,18 @@ namespace OpenUtau.Cli {
         }
 
         JsonObject Describe(Tool tool) {
-            var op = (JsonObject)help["ops"]![tool.Op]!;
-            var description = new StringBuilder(ToolNames(op["summary"]!.GetValue<string>()));
-            foreach (var field in (JsonArray)op["fields"]!) {
-                description.Append("\n- ").Append(ToolNames(field!.GetValue<string>()));
+            StringBuilder description;
+            if (tool.Local) {
+                description = new StringBuilder(MixCommand.Summary);
+                foreach (string field in MixCommand.Fields) {
+                    description.Append("\n- ").Append(field);
+                }
+            } else {
+                var op = (JsonObject)help["ops"]![tool.Op]!;
+                description = new StringBuilder(ToolNames(op["summary"]!.GetValue<string>()));
+                foreach (var field in (JsonArray)op["fields"]!) {
+                    description.Append("\n- ").Append(ToolNames(field!.GetValue<string>()));
+                }
             }
             if (tool.Properties.ContainsKey("expect_revision")) {
                 description.Append("\n- expect_revision: refuse unless the project is still at this revision");
@@ -254,7 +266,7 @@ namespace OpenUtau.Cli {
             string reply;
             bool failed;
             try {
-                reply = send(request.ToJsonString());
+                reply = tool.Local ? CallLocal(request) : send(request.ToJsonString());
                 failed = !(JsonNode.Parse(reply) is JsonObject json && json["ok"] is JsonValue ok && ok.TryGetValue(out bool fine) && fine);
             } catch (AgentException e) {
                 // Typically the app not running: the tool failed, the server goes on.
@@ -269,6 +281,24 @@ namespace OpenUtau.Cli {
                 ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = reply }),
                 ["isError"] = failed,
             };
+        }
+
+        static string CallLocal(JsonObject request) {
+            string? Text(string key) {
+                var node = request[key];
+                if (node == null) {
+                    return null;
+                }
+                return node is JsonValue v && v.TryGetValue(out string? s) ? s
+                    : throw AgentException.Usage($"{key} must be a string.");
+            }
+            string Required(string key) => Text(key) ?? throw AgentException.Usage($"{request["op"]} needs {key}.");
+            foreach (var pair in request) {
+                if (pair.Key != "op" && pair.Key != "vocal" && pair.Key != "instrumental" && pair.Key != "out" && pair.Key != "preset") {
+                    throw AgentException.Usage($"\"{pair.Key}\" is not an argument of mix.");
+                }
+            }
+            return MixCommand.Run(Required("vocal"), Required("instrumental"), Text("preset"), Required("out")).ToJsonString();
         }
 
         static JsonObject Result(JsonNode id, JsonObject result) => new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result };

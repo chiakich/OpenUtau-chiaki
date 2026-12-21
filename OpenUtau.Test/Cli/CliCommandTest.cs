@@ -12,7 +12,7 @@ namespace OpenUtau.Cli {
             var result = CliProcess.Run("help");
             Assert.Equal(0, result.ExitCode);
             var commands = result.Json().GetProperty("commands").EnumerateObject().Select(p => p.Name).ToArray();
-            Assert.Equal(new[] { "phonemize", "render", "ustx", "singers", "expressions", "phonemizers", "serve", "send", "mcp" }, commands);
+            Assert.Equal(new[] { "phonemize", "render", "mix", "ustx", "singers", "expressions", "phonemizers", "serve", "send", "mcp" }, commands);
         }
 
         [Theory]

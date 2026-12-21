@@ -28,6 +28,13 @@ For `render`:
 | `--runner cpu\|webgpu\|directml\|cuda` | ONNX runner, overriding the preference. |
 | `--steps N`, `--steps-variance N`, `--steps-pitch N`, `--depth X` | Diffusion steps and depth, overriding the preferences. |
 
+For `mix`:
+
+| Option | Meaning |
+| --- | --- |
+| `--out FILE.wav` | Required. 44.1 kHz 16-bit stereo, as long as the longer input. |
+| `--preset warm\|bright` | `warm` (default) or `bright`, for a dense, loud instrumental. |
+
 For every command:
 
 | Option | Meaning |
@@ -135,6 +142,49 @@ Everything above, plus:
 ```
 
 `sha256` is of the wav file, for comparing two renders without reading them. `track` is `null` for a mixdown. `dump` is `null` without `--dump`.
+
+### `mix`
+
+`mix VOCAL INSTRUMENTAL --out OUT.wav [--preset warm|bright]` puts a rendered vocal over an instrumental with the mix tuned by ear for CHiAKi. Inputs are wav, mp3, flac or ogg at any sample rate; mono is doubled to stereo and anything past two channels is dropped. Give the dry render of the whole song as one file (`render --mixdown`), with harmonies set a few dB under the melody by the project's track volumes. The MCP server has it as the `mix` tool, which runs in the server itself, so it works with `--gui` and `--socket` too.
+
+What it does, in order:
+
+1. On the vocal: a 2-pole highpass at 80 Hz and the preset's EQ, then a compressor (threshold -18 dB, 3:1, attack 5 ms, release 120 ms, RMS detection, 9 dB soft knee), then a convolution reverb (1.6 s of decaying noise after a 20 ms pre-delay) added under the dry signal.
+
+   | Preset | EQ |
+   | --- | --- |
+   | `warm` | 300 Hz -2 dB (Q 1), 3 kHz +4 dB (Q 1.4), 6 kHz +3 dB (Q 1.4), shelf above 10 kHz +2 dB |
+   | `bright` | 420 Hz -8 dB (Q 0.8), 1.25 kHz +2 dB (Q 1), 3 kHz +2 dB (Q 1.4), 6 kHz +4 dB (Q 1.4), shelves above 5 kHz +2 dB and 10 kHz +1 dB |
+
+2. Levels by integrated loudness (EBU R128): the processed vocal to -14.5 LUFS and the instrumental to -13.5 LUFS, about 1 LU under it.
+3. The sum through a true-peak limiter at 0.89 (-1 dBFS), with 5 ms lookahead and no make-up gain.
+
+The result:
+
+```json
+{
+  "ok": true,
+  "command": "mix",
+  "preset": "warm",
+  "path": "/abs/mix.wav",
+  "summary": "vocal -18.5 LUFS -> +4.0 dB, instrumental -7.0 LUFS -> -6.5 dB",
+  "warning": null,
+  "vocal": {"path": "/abs/vocal.wav", "lufs": -18.53, "gain_db": 4.03, "target_lufs": -14.5},
+  "instrumental": {"path": "/abs/inst.wav", "lufs": -7.03, "peak_db": 1.93, "gain_db": -6.47, "target_lufs": -13.5},
+  "output": {"lufs": -11.01, "peak_db": -1.01, "limiter_db": -1.0, "sample_rate": 44100, "channels": 2,
+             "bits": 16, "duration_ms": 142588}
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `summary` | The levels in one line, to show the user. |
+| `vocal.lufs` | Loudness of the processed vocal (after EQ, compression and reverb), measured in stereo; `gain_db` brings it to `target_lufs`. |
+| `instrumental.peak_db` | The instrumental's true peak in dBTP, before its gain. |
+| `warning` | Set when `instrumental.peak_db` is more than 14 dB above `instrumental.lufs`: the limiter will squash the mix. With an instrumental of your own, turn down the kick and percussion and mix again. Otherwise `null`. |
+| `output.limiter_db` | The most the limiter turned the mix down, in dB. |
+
+Errors: `file_not_found` and `unreadable_audio` for an input, `silent_input` for one that never rises above -70 LUFS, `write_failed` for the output, and `usage` for a wrong preset or an `--out` that is one of the inputs.
 
 ### `ustx`
 
