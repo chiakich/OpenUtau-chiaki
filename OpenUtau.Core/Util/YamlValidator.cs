@@ -403,7 +403,7 @@ namespace OpenUtau.Core {
 
         // Only scalars have a full range: YamlDotNet ends a mapping or sequence at its first token.
         static bool Contains(YamlNode node, (int line, int column) at) =>
-            (node.Start.Line, node.Start.Column).CompareTo(at) <= 0 && at.CompareTo((node.End.Line, node.End.Column)) < 0;
+            ((int)node.Start.Line, (int)node.Start.Column).CompareTo(at) <= 0 && at.CompareTo(((int)node.End.Line, (int)node.End.Column)) < 0;
 
         // Checks every key, since sections can't be ruled out by their range; the files are small.
         static YamlKeyInfo? FindKey(YamlNode node, Type type, (int line, int column) at) {
