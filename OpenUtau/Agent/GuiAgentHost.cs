@@ -59,7 +59,9 @@ namespace OpenUtau.App.Agent {
 
         public UProject OpenProject(string path) {
             return Invoke(() => {
-                ViewModel.OpenProject(new[] { path });
+                // Loaded once this returns; only the format-version notice may still be open, which must not block the agent.
+                var opening = ViewModel.OpenProject(new[] { path });
+                if (opening.IsFaulted) opening.GetAwaiter().GetResult();
                 ViewModel.Page = 1;
                 return DocManager.Inst.Project;
             });

@@ -68,6 +68,9 @@ namespace OpenUtau.Core.DiffSinger {
         }
 
         public bool SupportsExpression(UExpressionDescriptor descriptor) {
+            if (descriptor?.abbr == null) {
+                return false;
+            }
             return supportedExp.Contains(descriptor.abbr) ||
                 (descriptor.abbr.StartsWith(VoiceColorHeader) && int.TryParse(descriptor.abbr.Substring(2), out int _));
         }
@@ -82,6 +85,14 @@ namespace OpenUtau.Core.DiffSinger {
             }
             float headMs = DiffSingerUtils.GetHeadMs(phrase);
             float tailMs = DiffSingerUtils.GetTailMs(phrase);
+            if (SmartMergeAudioTrim.NeedsTrim(phrase)) {
+                var owned = SmartMergeAudioTrim.GetOwnedWindow(phrase, headMs, tailMs);
+                return new RenderResult() {
+                    leadingMs = owned.LeadingMs,
+                    positionMs = phrase.positionMs,
+                    estimatedLengthMs = owned.EstimatedLengthMs,
+                };
+            }
             return new RenderResult() {
                 leadingMs = headMs,
                 positionMs = phrase.positionMs,
@@ -99,12 +110,20 @@ namespace OpenUtau.Core.DiffSinger {
         }
 
         /// <summary>
-        /// Merging is opt-in (prefs / DiffSinger dock): it changes how the model
+        /// Merging is opt-in (manual toggle or Smart merge): it changes how the model
         /// sees a passage, so it stays off unless the user enables it.
+        /// Default gap rule matches <see cref="IRenderer.GapOverlapsPadding"/> (SP touch);
+        /// effective extra gap comes from <see cref="DiffSingerMergePolicy"/>.
         /// </summary>
         public bool ShouldMergePhrases(UProject project, UTrack track, UPhoneme prev, UPhoneme next) {
-            return Preferences.Default.DiffSingerMergeOverlappingPhrases
-                && IRenderer.GapOverlapsPadding(this, track, prev, next);
+            if (!DiffSingerMergePolicy.MergeEnabled || prev == null || next == null) {
+                return false;
+            }
+            double gapMs = next.PositionMs - prev.EndMs;
+            var (_, tailMs) = PhrasePadding(track.Singer, new[] { prev });
+            var (headMs, _) = PhrasePadding(track.Singer, new[] { next });
+            double extraMs = DiffSingerMergePolicy.ExtraGapSec * 1000.0;
+            return gapMs < headMs + tailMs + extraMs;
         }
 
         public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
@@ -155,6 +174,21 @@ namespace OpenUtau.Core.DiffSinger {
                         if (result.samples != null) {
                             Wave.WriteMono16Wav(wavPath, result.samples);
                         }
+                    }
+                    if (result.samples != null && SmartMergeAudioTrim.NeedsTrim(phrase)) {
+                        // Cache stores full inference; trim+fade for owned MixPlanner window.
+                        float fullHead = DiffSingerUtils.GetHeadMs(phrase);
+                        float fullTail = DiffSingerUtils.GetTailMs(phrase);
+                        double fullStartMs = SmartMergeAudioTrim.FullInferenceStartMs(phrase, fullHead);
+                        result.samples = SmartMergeAudioTrim.TrimAndFade(
+                            result.samples, phrase, fullHead, fullTail, fullStartMs);
+                        if (result.waveformSamples != null) {
+                            result.waveformSamples = SmartMergeAudioTrim.TrimAndFade(
+                                result.waveformSamples, phrase, fullHead, fullTail, fullStartMs);
+                        }
+                        var owned = SmartMergeAudioTrim.GetOwnedWindow(phrase, fullHead, fullTail);
+                        result.leadingMs = owned.LeadingMs;
+                        result.estimatedLengthMs = owned.EstimatedLengthMs;
                     }
                     if (result.samples != null) {
                         Renderers.ApplyDynamics(phrase, result);
@@ -819,40 +853,71 @@ namespace OpenUtau.Core.DiffSinger {
             }
         }
 
-        public RenderPitchResult LoadRenderedPitch(RenderPhrase phrase, HashSet<int> selectedNotePositions) {
+        public RenderPitchResult? LoadRenderedPitch(RenderPhrase phrase, HashSet<int> selectedNotePositions) {
             // Manual Ctrl+R / menu: new diffusion noise each time so repeated presses retake pitch.
             uint seed = (uint)Random.Shared.Next(1, int.MaxValue);
-            return LoadRenderedPitch(phrase, selectedNotePositions, pitchSteps: null, fastRealtime: false, noiseSeed: seed);
+            return LoadRenderedPitch(phrase, selectedNotePositions, pitchSteps: null, fastRealtime: false, noiseSeed: seed, pitchSinger: null);
+        }
+
+        /// <summary>
+        /// Generate pitch with another DiffSinger bank's pitch model (phonemes remapped as needed).
+        /// </summary>
+        internal RenderPitchResult? LoadRenderedPitchFromSource(
+            RenderPhrase phrase, HashSet<int> selectedNotePositions, DiffSingerSinger pitchSinger) {
+            uint seed = (uint)Random.Shared.Next(1, int.MaxValue);
+            return LoadRenderedPitch(
+                phrase, selectedNotePositions, pitchSteps: null, fastRealtime: false,
+                noiseSeed: seed, pitchSinger: pitchSinger);
         }
 
         /// <summary>Live pitch: partial retake for changed notes with fast sampling settings.</summary>
-        internal RenderPitchResult LoadRenderedPitchLive(
+        internal RenderPitchResult? LoadRenderedPitchLive(
             RenderPhrase phrase, HashSet<int> selectedNotePositions, double pitchSteps, bool fastRealtime) {
-            return LoadRenderedPitch(phrase, selectedNotePositions, pitchSteps, fastRealtime, noiseSeed: null);
+            return LoadRenderedPitch(phrase, selectedNotePositions, pitchSteps, fastRealtime, noiseSeed: null, pitchSinger: null);
         }
 
-        RenderPitchResult LoadRenderedPitch(
+        RenderPitchResult? LoadRenderedPitch(
             RenderPhrase phrase,
             HashSet<int> selectedNotePositions,
             double? pitchSteps,
             bool fastRealtime,
-            uint? noiseSeed) {
-            DiffSingerSinger singer = (DiffSingerSinger) phrase.singer;
+            uint? noiseSeed,
+            DiffSingerSinger? pitchSinger) {
+            DiffSingerSinger singer = pitchSinger ?? (DiffSingerSinger)phrase.singer;
             if (!singer.HasPitchPredictor) {
                 throw new Exception("This singer has no pitch predictor.");
             }
             using var dmlScope = Onnx.EnterDmlScope();
-            var noteRelativePositions = new int[phrase.notes.Length];
-            for (int i = 0; i < phrase.notes.Length; i++) {
-                noteRelativePositions[i] = phrase.notes[i].position;
-            }
-            var retakeNoteIndexes = DiffSingerRetake.MapSelectedPositionsToNoteIndexes(
+            // Retake only makes sense for notes that own frames in the pitch
+            // timeline. A failed note is still in phrase.notes (as pitch context),
+            // but it is excluded from the model's note sequence, so selecting it
+            // must not produce an all-false retake mask.
+            var includedNotes = DiffSingerUtils.NotesForPitch(phrase);
+            var noteRelativePositions = includedNotes.Select(note => note.position).ToArray();
+            var includedRetakeIndexes = DiffSingerRetake.MapSelectedPositionsToNoteIndexes(
                 phrase.position, noteRelativePositions, selectedNotePositions);
             // Use the reference inside SessionLock so a concurrent FreeMemory cannot dispose it first.
             lock (singer.SessionLock) {
                 var pitchPredictor = singer.getPitchPredictor()!;
-                if (retakeNoteIndexes.Count == 0 || retakeNoteIndexes.Count == phrase.notes.Length) {
-                    return pitchPredictor.Process(phrase, pitchSteps, fastRealtime, noiseSeed: noiseSeed);
+                // Always remap when using a configured pitch-source bank so Classic/Enunu/Voicevox
+                // aliases and cross-DiffSinger language tags resolve into the pitch vocab.
+                Func<string, string>? remap = pitchSinger != null
+                    ? DiffSingerPhonemeMapper.ForPitch(pitchPredictor).Map
+                    : null;
+                if (selectedNotePositions == null || selectedNotePositions.Count == 0
+                    || includedRetakeIndexes.Count == includedNotes.Length) {
+                    return pitchPredictor.Process(
+                        phrase, pitchSteps, fastRealtime, noiseSeed: noiseSeed, remapPhoneme: remap);
+                }
+                if (includedRetakeIndexes.Count == 0) {
+                    // Only notes without a pitch timeline segment are selected.
+                    return null;
+                }
+                var retakeNoteIndexes = new HashSet<int>();
+                for (int i = 0; i < includedNotes.Length; ++i) {
+                    if (includedRetakeIndexes.Contains(i)) {
+                        retakeNoteIndexes.Add(Array.IndexOf(phrase.notes, includedNotes[i]));
+                    }
                 }
                 var frameMs = pitchPredictor.FrameMs;
                 int headFrames = DiffSingerUtils.headFrames;
@@ -863,7 +928,8 @@ namespace OpenUtau.Core.DiffSinger {
                     x => x * 0.01).Select(f => (float)f).ToArray();
                 return pitchPredictor.Process(
                     phrase, pitchSteps, fastRealtime,
-                    retakeNoteIndexes: retakeNoteIndexes, existingPitch: existingPitch, noiseSeed: noiseSeed);
+                    retakeNoteIndexes: retakeNoteIndexes, existingPitch: existingPitch, noiseSeed: noiseSeed,
+                    remapPhoneme: remap);
             }
         }
 
@@ -903,7 +969,7 @@ namespace OpenUtau.Core.DiffSinger {
             var frameMs = result.frameMs;
             var headFrames = result.headFrames;
             var tailFrames = result.tailFrames;
-            var startMs = phrase.positionMs - headFrames * frameMs;
+            var startMs = DiffSingerUtils.InferenceStartMs(phrase, headFrames * frameMs);
             var realCurves = new (string, float[], float[], Func<float, float>)[] {
                 (
                     ENE, result.energy ?? Array.Empty<float>(),
@@ -954,11 +1020,15 @@ namespace OpenUtau.Core.DiffSinger {
                         phrase, combined, frameMs, headFrames, tailFrames);
                 }
                 var normFunc = t.Item4;
+                var tickScratch = new int[realCurve.Length];
+                phrase.timeAxis.SampleMsToTickPos(startMs, frameMs, tickScratch.AsSpan());
+                var ticks = new float[realCurve.Length];
+                for (int i = 0; i < realCurve.Length; i++) {
+                    ticks[i] = tickScratch[i] - phrase.position;
+                }
                 return new RenderRealCurveResult {
                     abbr = abbr,
-                    ticks = Enumerable.Range(0, realCurve.Length)
-                        .Select(i => (float)phrase.timeAxis.MsPosToTickPos(startMs + i * frameMs) - phrase.position)
-                        .ToArray(),
+                    ticks = ticks,
                     values = combined.Select(normFunc).ToArray()
                 };
             }).ToList();

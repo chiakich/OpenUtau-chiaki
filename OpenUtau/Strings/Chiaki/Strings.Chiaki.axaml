@@ -12,4 +12,18 @@
   <system:String x:Key="dialogs.reportissue.github.title">GitHub Issues</system:String>
   <system:String x:Key="errors.unhandled.fatal">A fatal error occurred and OpenUtau Chiaki must close. Details were written to the log.</system:String>
   <system:String x:Key="updater.status.notinstalled">Install the latest release from GitHub Releases once to enable in-app updates.</system:String>
+  <system:String x:Key="dialogs.project.versiontoonew.message">This project was saved with a newer ustx format than this OpenUtau Chiaki build supports.
+
+Project version: {0}
+Supported version: {1}
+File: {2}
+
+You can still open it. Unknown fields from the newer format may be ignored, and some data can be lost. After opening, save the project to adapt it to this version.</system:String>
+  <system:String x:Key="dialogs.project.versionmismatch.message">This project’s ustx format version differs from this OpenUtau Chiaki build.
+
+File version: {0}
+This build: {1}
+File: {2}
+
+The project was opened and converted to the current format. Some data from an unknown newer format may be ignored. Save the project to keep the adapted version.</system:String>
 </ResourceDictionary>

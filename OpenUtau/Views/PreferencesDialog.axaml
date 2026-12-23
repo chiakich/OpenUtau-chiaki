@@ -13,6 +13,7 @@
         Width="700" Height="460">
   <Window.Resources>
     <vm:CultureNameConverter x:Key="cultureNameConverter"/>
+    <vm:AutosaveIntervalConverter x:Key="autosaveIntervalConverter"/>
   </Window.Resources>
   <Window.Styles>
     <Style Selector="StackPanel">
@@ -51,18 +52,44 @@
       <Setter Property="OffContent" Value="{DynamicResource button.off}"/>
       <Setter Property="HorizontalAlignment" Value="Right"/>
     </Style>
+    <!-- Nav drawer: inset rounded pills; paint on ListBoxItem.Background (Fluent binds the template to it). -->
+    <Style Selector="ListBox.prefsDrawer">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+    </Style>
+    <Style Selector="ListBox.prefsDrawer ListBoxItem">
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="Margin" Value="4,2"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox.prefsDrawer ListBoxItem:pointerover">
+      <Setter Property="Background" Value="{DynamicResource MenuFlyoutItemBackgroundPointerOver}"/>
+    </Style>
+    <Style Selector="ListBox.prefsDrawer ListBoxItem:pressed">
+      <Setter Property="Background" Value="{DynamicResource MenuFlyoutItemBackgroundPressed}"/>
+    </Style>
+    <Style Selector="ListBox.prefsDrawer ListBoxItem:selected">
+      <Setter Property="Background" Value="{DynamicResource SystemControlHighlightListAccentLowBrush}"/>
+    </Style>
+    <Style Selector="ListBox.prefsDrawer ListBoxItem:selected:pointerover,
+                     ListBox.prefsDrawer ListBoxItem:selected:pressed">
+      <Setter Property="Background" Value="{DynamicResource SystemControlHighlightListAccentMediumBrush}"/>
+    </Style>
+    <Style Selector="ListBox.prefsDrawer ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="CornerRadius" Value="6"/>
+    </Style>
   </Window.Styles>
 
-  <Grid Margin="{Binding $parent.WindowDecorationMargin}" ColumnDefinitions="150,*">
-    <ListBox Classes="NoScroll" Name="DrawerList"
-              Focusable="{Binding ElementName=LeftDrawer, Path=LeftDrawerOpened}">
-      <ListBox.Styles>
-        <Style Selector="ListBoxItem">
-          <Setter Property="Height" Value="48" />
-          <Setter Property="Padding" Value="16,0" />
-          <Setter Property="VerticalContentAlignment" Value="Center" />
-        </Style>
-      </ListBox.Styles>
+  <!-- Left column wide enough for inset pills; both scroll lanes keep edge gaps. -->
+  <Grid Margin="{Binding $parent.WindowDecorationMargin}" ColumnDefinitions="168,Auto,*">
+    <ListBox Classes="prefsDrawer" Name="DrawerList" Margin="4,4,4,4"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+             ScrollViewer.VerticalScrollBarVisibility="Auto">
       <ListBoxItem Content="{DynamicResource prefs.general}"/>
       <ListBoxItem Content="{DynamicResource prefs.shortcuts}"/>
       <ListBoxItem Content="{DynamicResource prefs.playback}"/>
@@ -74,7 +101,14 @@
       <ListBoxItem Content="{DynamicResource prefs.diffsinger}"/>
       <ListBoxItem Content="{DynamicResource prefs.advanced}"/>
     </ListBox>
-    <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible">
+    <Border Grid.Column="1" Width="1" Margin="0,8"
+            Background="{DynamicResource TickLineBrushLow}"/>
+    <ScrollViewer x:Name="ContentScroll" Grid.Column="2"
+                  Classes="workspaceScroll workspaceDockPanelScroll"
+                  Margin="0,4,10,4"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto"
+                  AllowAutoHide="False">
       <Carousel Name="PageCarousel" Margin="10" HorizontalAlignment="Stretch" 
           SelectedIndex="{Binding ElementName=DrawerList, Path=SelectedIndex}">
         <!-- General -->
@@ -104,6 +138,26 @@
             <TextBlock Text="{DynamicResource prefs.general.sinewhennosinger}" HorizontalAlignment="Left"/>
             <ToggleSwitch IsChecked="{Binding PlaySineWhenNoSinger}"/>
           </Grid>
+          <TextBlock Text="{DynamicResource prefs.advanced.autosave.mode}" Margin="0,10,0,0" FontWeight="Bold"/>
+          <c:WorkspacePanelComboBox Classes="workspacePanelCombo"
+                                    ItemsSource="{Binding AutosaveModeOptions}"
+                                    SelectedIndex="{Binding AutosaveMode}"/>
+          <TextBlock Text="{DynamicResource prefs.advanced.autosave.interval}" Margin="0,10,0,0" FontWeight="Bold"
+                     IsVisible="{Binding IsAutosaveEnabled}"/>
+          <c:WorkspacePanelComboBox Classes="workspacePanelCombo"
+                                    ItemsSource="{Binding AutosaveIntervals}"
+                                    SelectedIndex="{Binding AutosaveIntervalIndex}"
+                                    IsVisible="{Binding IsAutosaveEnabled}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Converter={StaticResource autosaveIntervalConverter}}"/>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </c:WorkspacePanelComboBox>
+          <Grid Margin="0,5,0,0">
+            <TextBlock Text="{DynamicResource prefs.advanced.autosave.deleteautosave}" HorizontalAlignment="Left"/>
+            <ToggleSwitch IsChecked="{Binding DeleteAutoSaveOnClose}"/>
+          </Grid>
         </StackPanel>
 
         <!-- Shortcuts -->
@@ -128,7 +182,11 @@
                 FontStyle="Italic" 
                 Opacity="0.75" 
                 TextWrapping="Wrap"/>
-          <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible">
+          <ScrollViewer x:Name="ShortcutsScroll" Grid.Row="3"
+                        Classes="workspaceScroll workspaceDockPanelScroll tightOverlayInset"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto"
+                        AllowAutoHide="False">
             <ItemsControl ItemsSource="{Binding FilteredShortcuts}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -418,11 +476,29 @@
             <TextBlock Text="{DynamicResource prefs.diffsinger.renderphraseboundaries}" HorizontalAlignment="Left" />
             <ToggleSwitch IsChecked="{Binding DiffSingerShowRenderPhraseBoundaries}" />
           </Grid>
-          <Grid Margin="0,5,0,0" ToolTip.Tip="{DynamicResource prefs.diffsinger.mergeoverlappingphrases.hint}">
+          <Grid Margin="0,5,0,0" ToolTip.Tip="{DynamicResource prefs.diffsinger.smartmerge.hint}">
+            <TextBlock Text="{DynamicResource prefs.diffsinger.smartmerge}" HorizontalAlignment="Left" />
+            <ToggleSwitch IsChecked="{Binding DiffSingerSmartMerge}" />
+          </Grid>
+          <Grid Margin="0,5,0,0" IsEnabled="{Binding DiffSingerSmartMerge}"
+                ToolTip.Tip="{DynamicResource prefs.diffsinger.smartmerge.boundaries.hint}">
+            <TextBlock Text="{DynamicResource prefs.diffsinger.smartmerge.boundaries}" HorizontalAlignment="Left" />
+            <ToggleSwitch IsChecked="{Binding DiffSingerSmartMergeBoundaries}" />
+          </Grid>
+          <Grid Margin="0,5,0,0" IsEnabled="{Binding DiffSingerManualMergeToggleEnabled}"
+                ToolTip.Tip="{DynamicResource prefs.diffsinger.mergeoverlappingphrases.hint}">
             <TextBlock Text="{DynamicResource prefs.diffsinger.mergeoverlappingphrases}" HorizontalAlignment="Left" />
             <ToggleSwitch IsChecked="{Binding DiffSingerMergeOverlappingPhrases}" />
           </Grid>
-          <Grid Margin="0,5,0,0" ColumnDefinitions="*,Auto" IsEnabled="{Binding DiffSingerMergeOverlappingPhrases}">
+          <Grid Margin="0,5,0,0" ColumnDefinitions="*,Auto" IsEnabled="{Binding DiffSingerManualMergeControlsEnabled}"
+                ToolTip.Tip="{DynamicResource prefs.diffsinger.mergegapextra.hint}">
+            <TextBlock Text="{DynamicResource prefs.diffsinger.mergegapextra}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+            <c:WorkspacePanelComboBox Classes="workspacePanelCombo" Grid.Column="1" Width="120"
+                                      HorizontalAlignment="Right" VerticalAlignment="Center"
+                                      ItemsSource="{Binding DiffSingerMergeGapExtraLabels}"
+                                      SelectedIndex="{Binding DiffSingerMergeGapExtraIndex}"/>
+          </Grid>
+          <Grid Margin="0,5,0,0" ColumnDefinitions="*,Auto" IsEnabled="{Binding DiffSingerManualMergeControlsEnabled}">
             <TextBlock Text="{DynamicResource prefs.rendering.mergephrases}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
             <c:WorkspacePanelComboBox Classes="workspacePanelCombo" Grid.Column="1" Width="120"
                                       HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -471,11 +547,11 @@
             <Button Grid.Column="4" Content="{DynamicResource prefs.paths.detect}"
                     HorizontalAlignment="Stretch" Click="DetectWinePath"/>
           </Grid>
-          <Grid ColumnDefinitions="*,Auto" IsVisible="{OnPlatform Default=False, Linux=True}" Margin="0,10,0,0">
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding CanWayland}" Margin="0,10,0,0">
             <TextBlock Text="{DynamicResource prefs.advanced.wayland}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
             <ToggleSwitch Grid.Column="1" IsChecked="{Binding Wayland}"/>
           </Grid>
-          <TextBlock Classes="restart" IsVisible="{OnPlatform Default=False, Linux=True}"/>
+          <TextBlock Classes="restart" IsVisible="{Binding CanWayland}"/>
         </StackPanel>
       </Carousel>
     </ScrollViewer>

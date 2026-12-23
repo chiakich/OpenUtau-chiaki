@@ -79,6 +79,20 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool Beta { get; set; }
         [Reactive] public partial bool PlaySineWhenNoSinger { get; set; }
 
+        public List<string> AutosaveModeOptions { get; } = new() {
+            ThemeManager.GetString("prefs.advanced.autosave.mode.backupfile"),
+            ThemeManager.GetString("prefs.advanced.autosave.mode.saveexists"),
+            ThemeManager.GetString("prefs.advanced.autosave.mode.off"),
+        };
+        [Reactive] public partial int AutosaveMode { get; set; }
+        public bool IsAutosaveEnabled => AutosaveMode != 2;
+
+        public List<string> AutosaveIntervals { get; } = new() {
+            "10", "15", "30", "60", "120", "300", "600", "900", "1800"
+        };
+        [Reactive] public partial int AutosaveIntervalIndex { get; set; }
+        [Reactive] public partial bool DeleteAutoSaveOnClose { get; set; }
+
         // DiffSinger voice color
         [Reactive] public partial string VoiceColorCurveMaxText { get; set; } = "100";
 
@@ -147,6 +161,7 @@ namespace OpenUtau.App.ViewModels {
 
         // Appearance
         [Reactive] public partial string ThemeName { get; set; }
+        [Reactive] public partial double UiScale { get; set; }
         [Reactive] public partial string UiFontPath { get; set; }
         [Reactive] public partial string UiFontFamily { get; set; }
         [Reactive] public partial bool UseUiFontForNotes { get; set; }
@@ -212,16 +227,30 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool DiffSingerPhonemePanelMode { get; set; }
         [Reactive] public partial bool DiffSingerPhonemePanelAuto { get; set; }
         [Reactive] public partial bool DiffSingerShowRenderPhraseBoundaries { get; set; }
+        [Reactive] public partial bool DiffSingerSmartMerge { get; set; }
+        [Reactive] public partial bool DiffSingerSmartMergeBoundaries { get; set; }
         [Reactive] public partial bool DiffSingerMergeOverlappingPhrases { get; set; }
-        public List<string> MergePhrasesSecs { get; } = new List<string> { "Auto", "2.5", "5", "7.5", "10" };
+        /// <summary>Manual merge controls are locked while Smart merge is on.</summary>
+        public bool DiffSingerManualMergeControlsEnabled =>
+            !DiffSingerSmartMerge && DiffSingerMergeOverlappingPhrases;
+        public bool DiffSingerManualMergeToggleEnabled => !DiffSingerSmartMerge;
+        public static readonly float[] MergePhrasesSecValues = { 0f, 2.5f, 5f, 7.5f, 10f };
+        public List<string> MergePhrasesSecs { get; private set; } = new();
         [Reactive] public partial int MergePhrasesSecIndex { get; set; }
+        /// <summary>Extra rest beyond SP overlap that still merges phrases (seconds).</summary>
+        public static readonly float[] DiffSingerMergeGapExtraSecValues = { 0f, 0.5f, 1f, 1.5f };
+        public List<string> DiffSingerMergeGapExtraLabels { get; private set; } = new();
+        [Reactive] public partial int DiffSingerMergeGapExtraIndex { get; set; }
         [Reactive] public partial bool DiffSingerShowPhonemeVarianceRemapPreview { get; set; }
+        public List<OpenUtau.Core.DiffSinger.PitchSourceSingerOption> DiffSingerPitchSourceOptions { get; private set; } = new();
+        [Reactive] public partial OpenUtau.Core.DiffSinger.PitchSourceSingerOption? DiffSingerPitchSourceSinger { get; set; }
 
         // Advanced
         [Reactive] public partial bool RememberMid { get; set; }
         [Reactive] public partial bool RememberUst { get; set; }
         [Reactive] public partial bool RememberVsqx { get; set; }
         [Reactive] public partial bool Wayland { get; set; }
+        public bool CanWayland { get; set; }
         [Reactive] public partial bool DefaultSnapCurve { get; set; }
         public string WinePath => Preferences.Default.WinePath;
 
@@ -325,6 +354,7 @@ namespace OpenUtau.App.ViewModels {
         public ObservableCollection<ShortcutItemViewModel> FilteredShortcuts { get; } = new ObservableCollection<ShortcutItemViewModel>();
         [Reactive] public partial string ShortcutSearchText { get; set; } = string.Empty;
         public ReactiveCommand<ShortcutItemViewModel, RxVoid> ListenForShortcutCommand { get; }
+        bool uiScaleGestureActive;
 
         public PreferencesViewModel() {
             ListenForShortcutCommand = ReactiveCommand.Create<ShortcutItemViewModel>(ListenForShortcut);
@@ -583,6 +613,10 @@ namespace OpenUtau.App.ViewModels {
             OnnxRunnerOptions = Onnx.getRunnerOptions();
             OnnxRunner = String.IsNullOrEmpty(Preferences.Default.OnnxRunner) ?
                OnnxRunnerOptions[0] : Preferences.Default.OnnxRunner;
+            // Saved runner may be DirectML on a CUDA build (or vice versa).
+            if (!OnnxRunnerOptions.Contains(OnnxRunner)) {
+                OnnxRunner = OnnxRunnerOptions[0];
+            }
             OnnxGpuOptions = Onnx.getGpuInfo();
             OnnxGpu = OnnxGpuOptions.Count > 0
                 ? OnnxGpuOptions.FirstOrDefault(x => x.deviceId == Preferences.Default.OnnxGpu, OnnxGpuOptions[0])
@@ -615,14 +649,18 @@ namespace OpenUtau.App.ViewModels {
             DiffSingerPhonemePanelMode = Preferences.Default.DiffSingerPhonemePanelMode;
             DiffSingerPhonemePanelAuto = Preferences.Default.DiffSingerPhonemePanelAuto;
             DiffSingerShowRenderPhraseBoundaries = Preferences.Default.DiffSingerShowRenderPhraseBoundaries;
+            DiffSingerSmartMerge = Preferences.Default.DiffSingerSmartMerge;
+            DiffSingerSmartMergeBoundaries = Preferences.Default.DiffSingerSmartMergeBoundaries;
             DiffSingerMergeOverlappingPhrases = Preferences.Default.DiffSingerMergeOverlappingPhrases;
-            MergePhrasesSecIndex = Math.Max(0, MergePhrasesSecs.IndexOf(
-                Preferences.Default.MergePhrasesSec == 0
-                    ? "Auto"
-                    : Preferences.Default.MergePhrasesSec.ToString(CultureInfo.InvariantCulture)));
+            RefreshMergePhrasesSecLabels();
+            MergePhrasesSecIndex = IndexOfMergePhrasesSec(Preferences.Default.MergePhrasesSec);
+            RefreshDiffSingerMergeGapExtraLabels();
+            DiffSingerMergeGapExtraIndex = IndexOfMergeGapExtra(Preferences.Default.DiffSingerMergeGapExtraSec);
             DiffSingerShowPhonemeVarianceRemapPreview = Preferences.Default.DiffSingerShowPhonemeVarianceRemapPreview;
+            RefreshDiffSingerPitchSourceOptions();
             SkipRenderingMutedTracks = Preferences.Default.SkipRenderingMutedTracks;
             ThemeName = Preferences.Default.ThemeName;
+            UiScale = SnapUiScale(Preferences.Default.UiScale);
             UiFontPath = Preferences.Default.UiFontPath;
             UiFontFamily = Preferences.Default.UiFontFamily;
             UseUiFontForNotes = Preferences.Default.UseUiFontForNotes;
@@ -658,6 +696,14 @@ namespace OpenUtau.App.ViewModels {
             NoteCornerRadius = Math.Clamp(Preferences.Default.NoteCornerRadius, 0, 12);
             Beta = Preferences.Default.Beta;
             PlaySineWhenNoSinger = Preferences.Default.PlaySineWhenNoSinger;
+            if (Preferences.Default.AutosaveEnabled) {
+                AutosaveMode = Preferences.Default.AutosaveInPlace ? 1 : 0;
+            } else {
+                AutosaveMode = 2;
+            }
+            AutosaveIntervalIndex = Math.Max(0, AutosaveIntervals.IndexOf(
+                Preferences.Default.AutosaveIntervalSec.ToString()));
+            DeleteAutoSaveOnClose = Preferences.Default.DeleteAutoSaveOnClose;
             VoiceColorCurveMaxText = Preferences.GetVoiceColorCurveMax().ToString();
             this.WhenAnyValue(vm => vm.VoiceColorCurveMaxText)
                 .Subscribe(text => {
@@ -677,6 +723,7 @@ namespace OpenUtau.App.ViewModels {
             RememberUst = Preferences.Default.RememberUst;
             RememberVsqx = Preferences.Default.RememberVsqx;
             Wayland = Preferences.Default.UseWayland;
+            CanWayland = Preferences.CheckForWayland();
             DefaultSnapCurve = Preferences.Default.DefaultSnapCurve;
             ClearCacheOnQuit = Preferences.Default.ClearCacheOnQuit;
 
@@ -844,6 +891,20 @@ namespace OpenUtau.App.ViewModels {
                         App.SetTheme();
                     }
                 });
+            this.WhenAnyValue(vm => vm.UiScale)
+                .Skip(1)
+                .Subscribe(scale => {
+                    scale = SnapUiScale(scale);
+                    if (Math.Abs(UiScale - scale) > 0.0001) {
+                        UiScale = scale;
+                        return;
+                    }
+                    // While the slider is dragged, only update the label — apply on release.
+                    if (uiScaleGestureActive) {
+                        return;
+                    }
+                    CommitUiScale(scale);
+                });
             this.WhenAnyValue(vm => vm.UiFontPath)
                 .Skip(1)
                 .Subscribe(path => {
@@ -869,6 +930,7 @@ namespace OpenUtau.App.ViewModels {
                 });
             this.WhenAnyValue(vm => vm.ThemeColorTemperature)
                 .Skip(1)
+                .Throttle(TimeSpan.FromMilliseconds(25))
                 .ObserveOn(AvaloniaUiScheduler.Instance)
                 .Subscribe(temp => {
                     var clamped = ThemeTemperature.Clamp(temp);
@@ -885,6 +947,7 @@ namespace OpenUtau.App.ViewModels {
                 });
             this.WhenAnyValue(vm => vm.ThemeTintAmount)
                 .Skip(1)
+                .Throttle(TimeSpan.FromMilliseconds(25))
                 .ObserveOn(AvaloniaUiScheduler.Instance)
                 .Subscribe(amount => {
                     var clamped = ThemeTint.ClampAmount(amount);
@@ -901,6 +964,7 @@ namespace OpenUtau.App.ViewModels {
                 });
             this.WhenAnyValue(vm => vm.ThemeTintColor)
                 .Skip(1)
+                .Throttle(TimeSpan.FromMilliseconds(25))
                 .ObserveOn(AvaloniaUiScheduler.Instance)
                 .Subscribe(color => {
                     Preferences.Default.ThemeTintColor = ThemeColorStorage.ToStorageString(
@@ -1075,6 +1139,40 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.ExecuteCmd(new ValidateProjectNotification());
                     DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
                     MessageBus.Current.SendMessage(new TracksRefreshEvent());
+                });
+            this.WhenAnyValue(vm => vm.AutosaveMode)
+                .Skip(1)
+                .Subscribe(mode => {
+                    switch (mode) {
+                        case 0:
+                            Preferences.Default.AutosaveEnabled = true;
+                            Preferences.Default.AutosaveInPlace = false;
+                            break;
+                        case 1:
+                            Preferences.Default.AutosaveEnabled = true;
+                            Preferences.Default.AutosaveInPlace = true;
+                            break;
+                        default:
+                            Preferences.Default.AutosaveEnabled = false;
+                            break;
+                    }
+                    this.RaisePropertyChanged(nameof(IsAutosaveEnabled));
+                    Preferences.Save();
+                });
+            this.WhenAnyValue(vm => vm.AutosaveIntervalIndex)
+                .Skip(1)
+                .Subscribe(index => {
+                    if (index < 0 || index >= AutosaveIntervals.Count) {
+                        return;
+                    }
+                    Preferences.Default.AutosaveIntervalSec = int.Parse(AutosaveIntervals[index]);
+                    Preferences.Save();
+                });
+            this.WhenAnyValue(vm => vm.DeleteAutoSaveOnClose)
+                .Skip(1)
+                .Subscribe(deleteAutoSaveOnClose => {
+                    Preferences.Default.DeleteAutoSaveOnClose = deleteAutoSaveOnClose;
+                    Preferences.Save();
                 });
             this.WhenAnyValue(vm => vm.LyricsHelper)
                 .Skip(1)
@@ -1261,6 +1359,12 @@ namespace OpenUtau.App.ViewModels {
                     Preferences.Default.DiffSingerPhonemeVarianceRemap = enabled;
                     Preferences.Save();
                 });
+            this.WhenAnyValue(vm => vm.DiffSingerPitchSourceSinger)
+                .Skip(1)
+                .Subscribe(option => {
+                    Preferences.Default.DiffSingerPitchSourceSingerId = option?.Id ?? string.Empty;
+                    Preferences.Save();
+                });
             this.WhenAnyValue(vm => vm.DiffSingerLangCodeHide)
                 .Skip(1)
                 .Subscribe(useCache => {
@@ -1275,27 +1379,55 @@ namespace OpenUtau.App.ViewModels {
                     Preferences.Save();
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());
                 });
+            this.WhenAnyValue(vm => vm.DiffSingerSmartMerge)
+                .Skip(1)
+                .Subscribe(smart => {
+                    Preferences.Default.DiffSingerSmartMerge = smart;
+                    Preferences.Save();
+                    this.RaisePropertyChanged(nameof(DiffSingerManualMergeToggleEnabled));
+                    this.RaisePropertyChanged(nameof(DiffSingerManualMergeControlsEnabled));
+                    DocManager.Inst.ExecuteCmd(new ValidateProjectNotification());
+                    DocManager.Inst.ExecuteCmd(new PreRenderNotification());
+                    MessageBus.Current.SendMessage(new NotesRefreshEvent());
+                });
+            this.WhenAnyValue(vm => vm.DiffSingerSmartMergeBoundaries)
+                .Skip(1)
+                .Subscribe(show => {
+                    Preferences.Default.DiffSingerSmartMergeBoundaries = show;
+                    Preferences.Save();
+                    MessageBus.Current.SendMessage(new NotesRefreshEvent());
+                });
             this.WhenAnyValue(vm => vm.DiffSingerMergeOverlappingPhrases)
                 .Skip(1)
                 .Subscribe(merge => {
                     Preferences.Default.DiffSingerMergeOverlappingPhrases = merge;
                     Preferences.Save();
+                    this.RaisePropertyChanged(nameof(DiffSingerManualMergeControlsEnabled));
                     DocManager.Inst.ExecuteCmd(new ValidateProjectNotification());
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());
                 });
             this.WhenAnyValue(vm => vm.MergePhrasesSecIndex)
                 .Skip(1)
                 .Subscribe(index => {
-                    if (index < 0 || index >= MergePhrasesSecs.Count) {
+                    if (index < 0 || index >= MergePhrasesSecValues.Length) {
                         return;
                     }
-                    string item = MergePhrasesSecs[index];
-                    Preferences.Default.MergePhrasesSec = item == "Auto"
-                        ? 0
-                        : float.Parse(item, CultureInfo.InvariantCulture);
+                    Preferences.Default.MergePhrasesSec = MergePhrasesSecValues[index];
                     Preferences.Save();
                     DocManager.Inst.ExecuteCmd(new ValidateProjectNotification());
                     DocManager.Inst.ExecuteCmd(new PreRenderNotification());
+                });
+            this.WhenAnyValue(vm => vm.DiffSingerMergeGapExtraIndex)
+                .Skip(1)
+                .Subscribe(index => {
+                    if (index < 0 || index >= DiffSingerMergeGapExtraSecValues.Length) {
+                        return;
+                    }
+                    Preferences.Default.DiffSingerMergeGapExtraSec = DiffSingerMergeGapExtraSecValues[index];
+                    Preferences.Save();
+                    DocManager.Inst.ExecuteCmd(new ValidateProjectNotification());
+                    DocManager.Inst.ExecuteCmd(new PreRenderNotification());
+                    MessageBus.Current.SendMessage(new NotesRefreshEvent());
                 });
             this.WhenAnyValue(vm => vm.DiffSingerShowPhonemeVarianceRemapPreview)
                 .Skip(1)
@@ -1349,6 +1481,44 @@ namespace OpenUtau.App.ViewModels {
             this.RaisePropertyChanged(nameof(SetParamPath));
         }
 
+        public void ResetUiScale() {
+            uiScaleGestureActive = false;
+            UiScale = 1.0;
+            CommitUiScale(1.0);
+        }
+
+        /// <summary>Defer applying UI scale until the slider thumb is released.</summary>
+        public void BeginUiScaleGesture() {
+            uiScaleGestureActive = true;
+        }
+
+        public void EndUiScaleGesture() {
+            if (!uiScaleGestureActive) {
+                return;
+            }
+            uiScaleGestureActive = false;
+            CommitUiScale(SnapUiScale(UiScale));
+        }
+
+        void CommitUiScale(double scale) {
+            scale = SnapUiScale(scale);
+            if (Math.Abs(UiScale - scale) > 0.0001) {
+                UiScale = scale;
+            }
+            bool prefsChanged = Math.Abs(Preferences.Default.UiScale - scale) > 0.0001;
+            Preferences.Default.UiScale = scale;
+            if (prefsChanged) {
+                Preferences.Save();
+            }
+            App.SetUiScale(scale);
+        }
+
+        /// <summary>Snap UI scale to 5% steps in [0.75, 2.0] (75% … 200%).</summary>
+        public static double SnapUiScale(double scale) {
+            scale = Math.Clamp(scale, 0.75, 2.0);
+            return Math.Round(scale / 0.05) * 0.05;
+        }
+
         public void SetUiFontPath(string path) {
             UiFontPath = path;
             UiFontFamily = UiFontManager.GetSuggestedFamilyName(path);
@@ -1373,6 +1543,68 @@ namespace OpenUtau.App.ViewModels {
             Preferences.Save();
             ToolsManager.Inst.Initialize();
             this.RaisePropertyChanged(nameof(WinePath));
+        }
+
+        public void RefreshDiffSingerPitchSourceOptions() {
+            var noneLabel = ThemeManager.GetString("prefs.diffsinger.pitchsourcesinger.none") ?? "(None)";
+            DiffSingerPitchSourceOptions = OpenUtau.Core.DiffSinger.DiffSingerPitchSource.ListOptions()
+                .Select(o => string.IsNullOrEmpty(o.Id)
+                    ? new OpenUtau.Core.DiffSinger.PitchSourceSingerOption(string.Empty, noneLabel)
+                    : o)
+                .ToList();
+            string id = Preferences.Default.DiffSingerPitchSourceSingerId ?? string.Empty;
+            int idx = DiffSingerPitchSourceOptions.FindIndex(o => o.Id == id);
+            DiffSingerPitchSourceSinger = DiffSingerPitchSourceOptions[idx >= 0 ? idx : 0];
+            this.RaisePropertyChanged(nameof(DiffSingerPitchSourceOptions));
+        }
+
+        void RefreshMergePhrasesSecLabels() {
+            MergePhrasesSecs = new List<string> {
+                ThemeManager.GetString("prefs.rendering.mergephrases.nolimit") ?? "No limit",
+                "2.5",
+                "5",
+                "7.5",
+                "10",
+            };
+            this.RaisePropertyChanged(nameof(MergePhrasesSecs));
+        }
+
+        void RefreshDiffSingerMergeGapExtraLabels() {
+            DiffSingerMergeGapExtraLabels = new List<string> {
+                ThemeManager.GetString("prefs.diffsinger.mergegapextra.sponly") ?? "SP only",
+                "0.5",
+                "1",
+                "1.5",
+            };
+            this.RaisePropertyChanged(nameof(DiffSingerMergeGapExtraLabels));
+        }
+
+        static int IndexOfMergePhrasesSec(float sec) {
+            var values = MergePhrasesSecValues;
+            int best = 0;
+            float bestDiff = Math.Abs(values[0] - sec);
+            for (int i = 1; i < values.Length; i++) {
+                float d = Math.Abs(values[i] - sec);
+                if (d < bestDiff) {
+                    best = i;
+                    bestDiff = d;
+                }
+            }
+            return best;
+        }
+
+        static int IndexOfMergeGapExtra(float sec) {
+            var values = DiffSingerMergeGapExtraSecValues;
+            int best = 0;
+            float bestDiff = Math.Abs(values[0] - sec);
+            for (int i = 1; i < values.Length; i++) {
+                float d = Math.Abs(values[i] - sec);
+                if (d < bestDiff) {
+                    best = i;
+                    bestDiff = d;
+                }
+            }
+            return best;
         }
 
         public void RefreshThemes() {

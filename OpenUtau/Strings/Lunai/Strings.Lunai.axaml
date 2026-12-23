@@ -27,6 +27,7 @@
   <system:String x:Key="dialogs.doublevocal.step.timings">Randomizing phoneme timings and warping pitch...</system:String>
   <system:String x:Key="context.note.acousticretake">Acoustic Retake</system:String>
   <system:String x:Key="shortcut.context.note.acousticretake">Acoustic Retake</system:String>
+  <system:String x:Key="pianoroll.menu.notes.vibratotovpit">Bind vibrato to vocoder pitch (VPIT)</system:String>
 
   <system:String x:Key="dialogs.about.close">Close</system:String>
   <system:String x:Key="dialogs.about.contributors.embedded">Showing the embedded contributor list.</system:String>
@@ -79,6 +80,24 @@
   <system:String x:Key="dialogs.importproject.timesig">Time signatures</system:String>
   <system:String x:Key="dialogs.messagebox.openlink">Open download page</system:String>
   <system:String x:Key="dialogs.messagebox.openpackages">Package Manager</system:String>
+  <system:String x:Key="dialogs.project.versiontoonew.caption">Incompatible project version</system:String>
+  <system:String x:Key="dialogs.project.versiontoonew.message">This project was saved with a newer ustx format than this OpenUtau Lunai build supports.
+
+Project version: {0}
+Supported version: {1}
+File: {2}
+
+You can still open it. Unknown fields from the newer format may be ignored, and some data can be lost. After opening, save the project to adapt it to this version.</system:String>
+  <system:String x:Key="dialogs.project.versiontoonew.openanyway">Open anyway</system:String>
+  <system:String x:Key="dialogs.project.versionmismatch.caption">Project format version differs</system:String>
+  <system:String x:Key="dialogs.project.versionmismatch.message">This project’s ustx format version differs from this OpenUtau Lunai build.
+
+File version: {0}
+This build: {1}
+File: {2}
+
+The project was opened and converted to the current format. Some data from an unknown newer format may be ignored. Save the project to keep the adapted version.</system:String>
+  <system:String x:Key="errors.failed.opennewerproject">This project uses a newer ustx format than this OpenUtau build supports</system:String>
   <system:String x:Key="dialogs.reportissue.discord.description">Join our server and describe the bug in #help. Attach a log from Help → Open Logs Location if needed.</system:String>
   <system:String x:Key="dialogs.reportissue.discord.open">Open Discord</system:String>
   <system:String x:Key="dialogs.reportissue.discord.title">Discord</system:String>
@@ -262,10 +281,23 @@
   <system:String x:Key="prefs.diffsinger.renderphraseboundaries">Show render phrase boundaries</system:String>
   <system:String x:Key="prefs.diffsinger.mergeoverlappingphrases">Merge overlapping DiffSinger phrases</system:String>
   <system:String x:Key="prefs.diffsinger.mergeoverlappingphrases.hint">When nearby phrases would overlap because of DiffSinger head/tail padding, render them as one phrase (upstream behavior). Off by default in Lunai.</system:String>
+  <system:String x:Key="prefs.diffsinger.smartmerge">Smart merge</system:String>
+  <system:String x:Key="prefs.diffsinger.smartmerge.hint">Self-contained phrase merge: 0.5 s extra gap, no length cap, split into ≤3 s sub-phrases at SP/AP with neighbor-phoneme context and a mid-seam crossfade. Locks the manual merge controls below.</system:String>
+  <system:String x:Key="prefs.diffsinger.smartmerge.boundaries">Show Smart merge boundaries</system:String>
+  <system:String x:Key="prefs.diffsinger.smartmerge.boundaries.hint">On the piano roll: outer merge rail, numbered sub-phrase spans, and orange end-of-gap fade bands on SP/AP seams.</system:String>
+  <system:String x:Key="prefs.diffsinger.mergegapextra">Extra gap for merge (seconds)</system:String>
+  <system:String x:Key="prefs.diffsinger.mergegapextra.hint">Additional silence beyond DiffSinger head/tail SP contact that still merges phrases. SP only = touch/overlap; 0.5–1.5 s lets farther phrases join.</system:String>
+  <system:String x:Key="prefs.diffsinger.mergegapextra.sponly">SP only</system:String>
+  <system:String x:Key="prefs.rendering.mergephrases.nolimit">No limit</system:String>
+  <system:String x:Key="phoneme.mergegap.sp">SP (silence)</system:String>
+  <system:String x:Key="phoneme.mergegap.ap">AP (breath)</system:String>
   <system:String x:Key="prefs.diffsinger.section.cache">Cache</system:String>
   <system:String x:Key="prefs.diffsinger.section.debug">Debug</system:String>
   <system:String x:Key="prefs.diffsinger.section.general">General</system:String>
   <system:String x:Key="prefs.diffsinger.section.pitch">Pitch &amp; F0</system:String>
+  <system:String x:Key="prefs.diffsinger.pitchsourcesinger">Pitch source voicebank</system:String>
+  <system:String x:Key="prefs.diffsinger.pitchsourcesinger.hint">DiffSinger bank with a pitch model used by Ctrl+Alt+Shift+R (Load pitch from source singer) on any track engine (DiffSinger, Enunu, Voicevox, Classic). Phonemes/aliases are remapped when dictionaries differ.</system:String>
+  <system:String x:Key="prefs.diffsinger.pitchsourcesinger.none">(None)</system:String>
   <system:String x:Key="prefs.diffsinger.section.quality">Quality</system:String>
   <system:String x:Key="prefs.diffsinger.section.renderquality">Render quality</system:String>
   <system:String x:Key="prefs.diffsinger.section.steps">Render steps</system:String>
@@ -301,6 +333,11 @@
   <system:String x:Key="progress.diffsinger.loading.vocoder">loading vocoder…</system:String>
   <system:String x:Key="progress.diffsinger.loading.acoustic">loading acoustic model…</system:String>
   <system:String x:Key="progress.diffsinger.loading.variance">loading variance model…</system:String>
+  <system:String x:Key="progress.splash.starting">Starting…</system:String>
+  <system:String x:Key="progress.splash.tools">Loading resamplers and wavtools…</system:String>
+  <system:String x:Key="progress.splash.plugins">Loading plugins…</system:String>
+  <system:String x:Key="progress.splash.audio">Initializing audio…</system:String>
+  <system:String x:Key="progress.splash.ui">Opening editor…</system:String>
 
   <system:String x:Key="errors.unhandled.message">An unexpected error occurred. The application will try to continue. Save your work if you can.</system:String>
   <system:String x:Key="errors.unhandled.fatal">A fatal error occurred and OpenUtau Lunai must close. Details were written to the log.</system:String>
@@ -407,6 +444,7 @@
   <system:String x:Key="tip.notes.zoomy">Alt + scroll wheel to zoom vertically</system:String>
 
   <system:String x:Key="tracks.mixfx">Track Polish</system:String>
+  <system:String x:Key="tracks.phonemizer.unsupported">Not supported by this singer</system:String>
   <system:String x:Key="tracks.rotateselectedtracksingers">Rotate singers across selected tracks</system:String>
   <system:String x:Key="tracks.singer.applytoalltracks.tooltip">Apply to all selected tracks</system:String>
   <system:String x:Key="tracks.singer.favorite.tooltip">Add singer to favorites</system:String>

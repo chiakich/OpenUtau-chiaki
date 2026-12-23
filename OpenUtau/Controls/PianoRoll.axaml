@@ -92,6 +92,7 @@
                  Height="10" Margin="{Binding NotesViewModel.PianoRollHScrollBottomMargin}"
                  Orientation="Horizontal" AllowAutoHide="False"
                  Padding="0" ClipToBounds="True"
+                 Minimum="{Binding NotesViewModel.HScrollBarMin, Mode=OneWay}"
                  Maximum="{Binding NotesViewModel.HScrollBarMax, Mode=OneWay}"
                  Value="{Binding NotesViewModel.TickOffset}"
                  ViewportSize="{Binding NotesViewModel.ViewportTicks}"
@@ -688,19 +689,18 @@
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
               ClipToBounds="True">
         <Grid>
-          <Panel HorizontalAlignment="Center" VerticalAlignment="Center"
-                 IsVisible="{Binding NotesViewModel.ShowTips}">
-            <Border Classes="tips" Padding="8,8,24,8">
+          <Panel HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border Classes="tips" Classes.visibleTips="{Binding NotesViewModel.ShowTips}" Padding="8,8,24,8">
               <TextBlock Classes="tips" Text="{DynamicResource tip.notes.basics}"/>
             </Border>
-            <Button Classes="tipsClose" Click="OnTipsCloseClick"/>
+            <Button Classes="tipsClose" Click="OnTipsCloseClick" IsVisible="{Binding NotesViewModel.ShowTips}"/>
           </Panel>
-          <Border Classes="tips" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0" Padding="8"
-                   IsVisible="{Binding NotesViewModel.ShowTips}">
+          <Border Classes="tips" Classes.visibleTips="{Binding NotesViewModel.ShowTips}"
+                   HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0" Padding="8">
             <TextBlock Classes="tips" Text="{DynamicResource tip.notes.zoomx}"/>
           </Border>
-          <Border Classes="tips" HorizontalAlignment="Right" VerticalAlignment="Top" Padding="8"
-                   IsVisible="{Binding NotesViewModel.ShowTips}">
+          <Border Classes="tips" Classes.visibleTips="{Binding NotesViewModel.ShowTips}"
+                   HorizontalAlignment="Right" VerticalAlignment="Top" Padding="8">
             <TextBlock Classes="tips" Text="{DynamicResource tip.notes.zoomy}"/>
           </Border>
           <Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="10,5" CornerRadius="8" ClipToBounds="True"
@@ -795,7 +795,9 @@
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="16"/>
         </Grid.ColumnDefinitions>
-        <ScrollViewer Grid.Row="0" Grid.RowSpan="2" Grid.Column="0" VerticalScrollBarVisibility="Hidden">
+        <ScrollViewer Grid.Row="0" Grid.RowSpan="2" Grid.Column="0"
+                      Classes="noOverlayScroll"
+                      VerticalScrollBarVisibility="Hidden">
           <StackPanel>
             <c:ExpSelector Name="expSelector1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top"
                            Index="0" ToolTip.Tip="Alt + 1"/>
@@ -898,8 +900,8 @@
                      Text="{DynamicResource tip.exps.notsupported}"/>
           <Border HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                   ClipToBounds="True" IsHitTestVisible="False">
-            <Border Classes="tips" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8"
-                    IsVisible="{Binding NotesViewModel.ShowTips}">
+            <Border Classes="tips" Classes.visibleTips="{Binding NotesViewModel.ShowTips}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
               <TextBlock Classes="tips" Text="{DynamicResource tip.exps}"/>
             </Border>
           </Border>

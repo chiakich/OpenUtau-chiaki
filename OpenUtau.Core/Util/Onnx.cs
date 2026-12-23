@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using Microsoft.ML.OnnxRuntime;
 using OpenUtau.Core.Util;
 using Serilog;
@@ -22,7 +23,14 @@ namespace OpenUtau.Core {
     }
 
     public class Onnx {
+#if ONNXRUNTIME_CUDA
+        // Windows CUDA package (#2624): require Toolkit runtime + driver ≥12.8, else fall back to CPU options.
+        private static bool cudaAvailable = OS.IsWindows()
+            ? CudaGpuDetector.IsCudaAvailable(12, 8) && CudaGpuDetector.IsCuDnnAvailable() && CudaGpuDetector.IsCudaRuntimeAvailable()
+            : OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable();
+#else
         private static bool cudaAvailable = OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable();
+#endif
 
         private static readonly Dictionary<int, OrtEpDevice> devices = initializeDevices();
 
@@ -153,10 +161,16 @@ namespace OpenUtau.Core {
 
         public static List<string> getRunnerOptions() {
             if (OS.IsWindows()) {
+#if ONNXRUNTIME_CUDA
+                return cudaAvailable
+                    ? new List<string> { "CPU", "CUDA" }
+                    : new List<string> { "CPU" };
+#else
                 return new List<string> {
                 "CPU",
                 "DirectML"
                 };
+#endif
             } else if (OS.IsMacOS()) {
                 var options = new List<string> { "CPU" };
                 if (IsWebGpuAvailable()) {
@@ -251,6 +265,21 @@ namespace OpenUtau.Core {
             return getRunner() == "CPU";
         }
 
+        /// <summary>
+        /// True when ONNX inference should be treated as process-wide serialized:
+        /// any non-CPU runner (DirectML / WebGPU / CUDA / NNAPI), or leftover accelerator
+        /// sessions after the preference was switched back to CPU.
+        /// Callers that optionally skip a global lock on pure CPU should consult this.
+        /// DiffSinger currently always takes its LifecycleLock; this API is the shared
+        /// source of truth for “is an accelerator session possibly live?”.
+        /// </summary>
+        public static bool NeedsProcessWideInferenceGate() {
+            if (!IsCpuRunner()) {
+                return true;
+            }
+            return dmlInUse || webGpuInUse;
+        }
+
         /// <summary>Serializes DirectML session creation, inference and disposal. The Windows
         /// DirectML build of ONNX Runtime kills the process natively when those overlap, and the
         /// package is frozen at 1.24.4, so the ORT-side fixes will never ship as an upgrade.</summary>
@@ -259,6 +288,10 @@ namespace OpenUtau.Core {
         /// <summary>Whether sessions created now run on the DirectML execution provider.</summary>
         public static bool IsDmlRunner() {
             return getRunner() == "DirectML";
+        }
+
+        public static bool IsCudaRunner() {
+            return getRunner() == "CUDA";
         }
 
         /// <summary>Whether sessions created now run on the WebGPU plugin execution provider.</summary>
@@ -282,6 +315,12 @@ namespace OpenUtau.Core {
         /// stay on DirectML even after the preference moves to CPU, so the lock has to stay
         /// engaged for them; a process that never used DirectML keeps the no-op scope.</summary>
         private static volatile bool dmlInUse;
+
+        /// <summary>Set when a WebGPU session has been created in this process. Concurrent
+        /// <c>Run</c> across WebGPU sessions is unsafe (microsoft/onnxruntime#32561). Unlike
+        /// DirectML, <see cref="EnterDmlScope"/> does not cover WebGPU — callers that skip a
+        /// global lock on CPU must still honor <see cref="NeedsProcessWideInferenceGate"/>.</summary>
+        private static volatile bool webGpuInUse;
 
         /// <summary>Takes <see cref="DmlLock"/> while DirectML session creation, Run or disposal
         /// can happen, which is while the DirectML runner is selected or once a DirectML session
@@ -324,10 +363,19 @@ namespace OpenUtau.Core {
                     }
                 }
             }
+            if (IsCudaRunner()) {
+                try {
+                    return withProvider();
+                } catch (Exception e) {
+                    Log.Warning(e, "Failed to create a CUDA inference session, falling back to CPU.");
+                    return cpu();
+                }
+            }
             if (IsWebGpuRunner()) {
                 // The WebGPU EP has no thread safety contract yet (concurrent Run across
                 // sessions crashes natively, microsoft/onnxruntime#32561), so only failures
                 // that surface as managed exceptions can be caught and degraded here.
+                webGpuInUse = true;
                 try {
                     return withProvider();
                 } catch (Exception e) {
@@ -385,7 +433,8 @@ namespace OpenUtau.Core {
                      );
                     break;
                 case "CUDA":
-                    options.AppendExecutionProvider_CUDA(Preferences.Default.OnnxGpu);
+                    options.AppendExecutionProvider_CUDA(
+                        CudaGpuDetector.ResolveDeviceId(CudaGpuDetector.GetCudaDevices(), Preferences.Default.OnnxGpu));
                     break;
                 case "NNAPI":
                     options.AppendExecutionProvider_Nnapi();
@@ -428,10 +477,45 @@ namespace OpenUtau.Core {
             return true;
         }
 
+        /// <summary>
+        /// CUDA EP loads external-data models more reliably from a path than from a byte[].
+        /// Cache the bytes under CachePath so repeated loads reuse the same file.
+        /// </summary>
+        private static string getCachedModelPath(byte[] model) {
+            Directory.CreateDirectory(PathManager.Inst.CachePath);
+            string hash = Convert.ToHexString(SHA256.HashData(model));
+            string modelPath = Path.Combine(PathManager.Inst.CachePath, $"onnx-{hash}.onnx");
+            if (File.Exists(modelPath)) {
+                return modelPath;
+            }
+            string tempPath = $"{modelPath}.{Guid.NewGuid():N}.tmp";
+            try {
+                File.WriteAllBytes(tempPath, model);
+                try {
+                    File.Move(tempPath, modelPath, false);
+                } catch (IOException) when (File.Exists(modelPath)) {
+                }
+            } finally {
+                if (File.Exists(tempPath)) {
+                    File.Delete(tempPath);
+                }
+            }
+            return modelPath;
+        }
+
         public static InferenceSession getInferenceSession(byte[] model, OnnxRunnerChoice runnerChoice = OnnxRunnerChoice.Default) {
             model = Headless.OnnxModelFilter?.Invoke(model) ?? model;
             if (runnerChoice == OnnxRunnerChoice.CPU) {
                 return new InferenceSession(model);
+            }
+            // CUDA: load from a cached path (external data / EP quirks with in-memory models).
+            if (getRunner() == "CUDA") {
+                return CreateAcceleratorSession(() => createSession(
+                    () => {
+                        using var options = getOnnxSessionOptions();
+                        return new InferenceSession(getCachedModelPath(model), options);
+                    },
+                    () => new InferenceSession(model)));
             }
             // The usings hold the SessionOptions alive across the native session creation: the
             // binding passes options.Handle as a raw pointer and never looks at options again,

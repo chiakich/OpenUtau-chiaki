@@ -176,6 +176,7 @@ namespace OpenUtau.Core.Util {
         private static void Load() {
             try {
                 if (!Headless.ReadOnlyUserData) PathManager.Inst.TryMigratePortableFromTfmOutputFolders();
+                if (!Headless.ReadOnlyUserData) PathManager.Inst.TryMigrateVelopackPortableFromDocuments();
                 if (!Headless.ReadOnlyUserData) PathManager.Inst.TryMigrateFromLegacyOpenUtau();
                 if (File.Exists(PathManager.Inst.PrefsFilePath)) {
                     var json = File.ReadAllText(PathManager.Inst.PrefsFilePath, Encoding.UTF8);
@@ -185,6 +186,9 @@ namespace OpenUtau.Core.Util {
                         return;
                     }
 
+                    if (Default.UseWayland && !CheckForWayland()) {
+                        Default.UseWayland = false;
+                    }
                     if (!ValidString(new Action(() => CultureInfo.GetCultureInfo(Default.Language)))) Default.Language = string.Empty;
                     if (!ValidString(new Action(() => CultureInfo.GetCultureInfo(Default.SortingOrder)))) Default.SortingOrder = string.Empty;
                     Default.NoteCornerRadius = Math.Clamp(Default.NoteCornerRadius, 0, 12);
@@ -211,6 +215,9 @@ namespace OpenUtau.Core.Util {
                     Default.PlaybackPitchFollowVerticalPosition = Math.Clamp(Default.PlaybackPitchFollowVerticalPosition, 0.15, 0.85);
                     Default.PlaybackPitchFollowFrameSmoothing = Math.Clamp(Default.PlaybackPitchFollowFrameSmoothing, 0.05, 1);
                     Default.AppearancePanelWidth = Math.Clamp(Default.AppearancePanelWidth, 300, 450);
+                    // Snap to 5% steps in [0.75, 2.0] (same as PreferencesViewModel.SnapUiScale).
+                    Default.UiScale = Math.Clamp(Default.UiScale, 0.75, 2.0);
+                    Default.UiScale = Math.Round(Default.UiScale / 0.05) * 0.05;
                     ClampVoiceColorCurveMax();
                     Default.ThemeEditorPanelWidth = Math.Clamp(Default.ThemeEditorPanelWidth, 300, 450);
                     Default.NotePropertiesPanelWidth = Math.Clamp(Default.NotePropertiesPanelWidth, 350, 450);
@@ -245,7 +252,8 @@ namespace OpenUtau.Core.Util {
                         .Where(s => !string.IsNullOrWhiteSpace(s))
                         .ToList()
                         ?? new List<string>();
-                    MigrateLegacyPreferences(json);                } else {
+                    MigrateLegacyPreferences(json);
+                } else {
                     Reset();
                 }
             } catch (Exception e) {
@@ -270,6 +278,26 @@ namespace OpenUtau.Core.Util {
             }
             var have = new HashSet<string>(Default.Shortcuts.Select(s => s.ActionId));
             bool added = false;
+            // Pitch-from-source: Ctrl+Alt+Shift+R. Keep refreshrealcurves on Ctrl+Shift+R.
+            // Migrate earlier temporary bindings (Ctrl+Shift+R or Ctrl+Shift+G).
+            const string pitchFromSource = "pianoroll.menu.notes.loadpitchfromsource";
+            const string refreshCurves = "pianoroll.menu.notes.refreshrealcurves";
+            var pitchBinding = Default.Shortcuts.FirstOrDefault(s => s.ActionId == pitchFromSource);
+            if (pitchBinding != null
+                && ((pitchBinding.KeyName == "R" && pitchBinding.ModifiersName == "Control, Shift")
+                    || (pitchBinding.KeyName == "G" && pitchBinding.ModifiersName == "Control, Shift"))) {
+                pitchBinding.KeyName = "R";
+                pitchBinding.ModifiersName = "Control, Alt, Shift";
+                added = true;
+            }
+            var refreshBinding = Default.Shortcuts.FirstOrDefault(s => s.ActionId == refreshCurves);
+            if (refreshBinding != null
+                && refreshBinding.KeyName == "R"
+                && refreshBinding.ModifiersName == "Control, Alt, Shift") {
+                // Only reclaim if pitch-from-source already owns / will own that chord.
+                refreshBinding.ModifiersName = "Control, Shift";
+                added = true;
+            }
             foreach (var binding in shipped) {
                 if (have.Contains(binding.ActionId)) {
                     continue;
@@ -285,6 +313,11 @@ namespace OpenUtau.Core.Util {
             if (added) {
                 Save();
             }
+        }
+
+        public static bool CheckForWayland() {
+            return Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") != null
+                || Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland";
         }
 
         private static bool ValidString(Action action) {
@@ -311,6 +344,11 @@ namespace OpenUtau.Core.Util {
             public int MetronomeVolume = 60;
             public int MetronomeHighFrequency = 2200;
             public int MetronomeLowFrequency = 1320;
+            public bool AutosaveEnabled = true;
+            /// <summary>When true, autosave overwrites the project file; otherwise writes a *-autosave.ustx sidecar.</summary>
+            public bool AutosaveInPlace = false;
+            public int AutosaveIntervalSec = 30;
+            public bool DeleteAutoSaveOnClose = false;
             public string ThemeName = "Dark";
             public string UiFontPath = string.Empty;
             public string UiFontFamily = string.Empty;
@@ -369,18 +407,36 @@ namespace OpenUtau.Core.Util {
             public bool DiffSingerPhonemePanelAuto = true;
             public bool DiffSingerShowRenderPhraseBoundaries = false;
             /// <summary>
+            /// Self-contained DiffSinger merge: gap 0.5s, no length cap, sub-phrases
+            /// ≤3s with context phones and mid-SP/AP crossfade. Does not rewrite the
+            /// manual merge prefs; those controls are disabled while this is on.
+            /// </summary>
+            public bool DiffSingerSmartMerge = false;
+            /// <summary>Draw outer logical-merge and sub-phrase boundaries for Smart merge.</summary>
+            public bool DiffSingerSmartMergeBoundaries = false;
+            /// <summary>
             /// When true, DiffSinger merges adjacent render phrases whose head/tail
             /// padding would overlap (upstream default). Lunai defaults to false so
             /// nearby notes keep separate phrase boundaries unless the user opts in.
             /// </summary>
             public bool DiffSingerMergeOverlappingPhrases = false;
             /// <summary>
-            /// Cap on merged phrase length in seconds when phrase merging is active.
-            /// 0 means Auto (no cap). Used with DiffSingerMergeOverlappingPhrases / ShouldMergePhrases.
+            /// Extra gap (seconds) beyond DiffSinger head+tail SP overlap that still
+            /// allows phrase merge. 0 = merge only when SP would touch/overlap.
             /// </summary>
-            public float MergePhrasesSec = 0;
+            public float DiffSingerMergeGapExtraSec = 0.5f;
+            /// <summary>
+            /// Cap on merged phrase length in seconds when phrase merging is active.
+            /// 0 means no limit. Used with DiffSingerMergeOverlappingPhrases / ShouldMergePhrases.
+            /// </summary>
+            public float MergePhrasesSec = 5;
             public bool DiffSingerShowPhonemeVarianceRemapPreview = false;
-            public bool SkipRenderingMutedTracks = false;
+            /// <summary>
+            /// Singer id of a DiffSinger bank with a pitch model used by Ctrl+Alt+Shift+R
+            /// (<c>loadpitchfromsource</c>), independent of the track singer.
+            /// </summary>
+            public string DiffSingerPitchSourceSingerId = string.Empty;
+            public bool SkipRenderingMutedTracks = true;
             public string Language = string.Empty;
             public string? SortingOrder = null;
             public List<string> RecentFiles = new List<string>();
@@ -446,9 +502,11 @@ namespace OpenUtau.Core.Util {
             public bool ShowWaveform = true;
             public bool ShowPhoneme = true;
             public bool ShowExpressions = true;
-            public bool ShowRealCurves = false;
+            public bool ShowRealCurves = true;
             public bool ShowPhonemizerTags = true;
             public bool ShowNoteParams = true;
+            /// <summary>Editing notes in the piano roll keeps the phonemes of the part where they are.</summary>
+            public bool KeepPhonemeTiming = false;
             public bool ShowAppearancePanel = false;
             public bool ShowDiffSingerPanel = false;
             public bool ShowExpressionDefaultsPanel = false;
@@ -471,8 +529,7 @@ namespace OpenUtau.Core.Util {
             public bool RememberVsqx = true;
             public string WinePath = string.Empty;
             /// <summary>Linux: prefer Wayland when available (falls back to X11).</summary>
-            public bool UseWayland = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") != null
-                || Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland";
+            public bool UseWayland = CheckForWayland();
             public bool DefaultSnapCurve = true;
             public string PhoneticAssistant = string.Empty;
             public string RecentOpenSingerDirectory = string.Empty;
@@ -598,6 +655,7 @@ namespace OpenUtau.Core.Util {
                 
                 new ShortcutBinding { ActionId = "pianoroll.menu.notes.loadrenderedpitch", KeyName = "R", ModifiersName = "Control" },
                 new ShortcutBinding { ActionId = "pianoroll.menu.notes.refreshrealcurves", KeyName = "R", ModifiersName = "Control, Shift" },
+                new ShortcutBinding { ActionId = "pianoroll.menu.notes.loadpitchfromsource", KeyName = "R", ModifiersName = "Control, Alt, Shift" },
                 new ShortcutBinding { ActionId = "context.note.acousticretake", KeyName = "R", ModifiersName = "Shift" },
                 new ShortcutBinding { ActionId = "pianoroll.menu.notes.bakepitch", KeyName = "K", ModifiersName = "Alt" },
 
@@ -700,6 +758,9 @@ errors.txt
             public string RecoveryPath = string.Empty;
             public bool DetachPianoRoll = false;
 
+            /// <summary>Connect DAW plugin instances as soon as they are advertised.</summary>
+            public bool DawAutoConnect = false;
+
             // ----- Mix FX (post-processing) -----
             // Per-track FX state lives in UTrack.MixFx and the project ustx.
             // Preferences only stores the global "apply on mixdown export" toggle
@@ -711,6 +772,7 @@ errors.txt
             [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
             public int? Theme;
             public bool? PreferPortAudio = false;
+            public double UiScale = 1.0;
 
             public void MigrateRealTimePitchMode() {
                 if (RealTimePitchGeneration && RealTimePitchMode == (int)LivePitchMode.Off) {

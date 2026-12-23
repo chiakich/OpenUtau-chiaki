@@ -74,4 +74,18 @@
   <system:String x:Key="dialogs.reportissue.github.title">GitHub Issues</system:String>
   <system:String x:Key="menu.tools.dawintegration">DAW 整合...</system:String>
   <system:String x:Key="pianoroll.toggle.hidepianoroll">隱藏鋼琴卷軸</system:String>
+  <system:String x:Key="dialogs.project.versiontoonew.message">此專案以較新的 ustx 格式儲存，超出本版 OpenUtau Chiaki 支援的範圍。
+
+專案版本：{0}
+支援版本：{1}
+檔案：{2}
+
+您仍然可以開啟，但較新格式的未知欄位可能會被忽略，部分資料可能遺失。開啟後請儲存專案，以轉換為本版本的格式。</system:String>
+  <system:String x:Key="dialogs.project.versionmismatch.message">此專案的 ustx 格式版本與本版 OpenUtau Chiaki 不同。
+
+檔案版本：{0}
+本版本：{1}
+檔案：{2}
+
+專案已開啟並轉換為目前的格式。未知的較新格式資料可能會被忽略。請儲存專案以保留轉換結果。</system:String>
 </ResourceDictionary>

@@ -43,6 +43,8 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool Mute { get; set; }
         [Reactive] public partial bool Muted { get; set; }
         [Reactive] public partial bool Solo { get; set; }
+        /// <summary>0…1 post-fader playback level for the track-number stripe meter.</summary>
+        [Reactive] public partial double PlaybackLevel { get; set; }
         [Reactive] public partial bool IsSelected { get; set; }
         [Reactive] public partial bool IsOpenInPianoRoll { get; set; }
         [Reactive] public partial Bitmap? Avatar { get; set; }
@@ -219,6 +221,21 @@ namespace OpenUtau.App.ViewModels {
                 : ThemeManager.WorkspaceCardBrush;
         }
 
+        /// <summary>
+        /// Poll post-fader peak and decay the stripe meter toward silence.
+        /// </summary>
+        public void UpdatePlaybackLevel() {
+            double next = PlaybackLevel * 0.85;
+            if (PlaybackManager.Inst.TryGetTrackPeak(track.TrackNo, out float peak)) {
+                next = Math.Max(next, Math.Min(1.0, peak));
+            } else {
+                next = 0;
+            }
+            if (Math.Abs(next - PlaybackLevel) > 0.002 || (PlaybackLevel > 0 && next == 0)) {
+                PlaybackLevel = next;
+            }
+        }
+
         public void ToggleSolo() {
             MessageBus.Current.SendMessage(new TracksSoloEvent(track.TrackNo, !track.Solo, false));
         }
@@ -296,11 +313,18 @@ namespace OpenUtau.App.ViewModels {
             if (singer is USinger selectedSinger) {
                 Log.Information($"Loading Singer: {selectedSinger.Name}");
                 DocManager.Inst.ExecuteCmd(new TrackChangeSingerCommand(DocManager.Inst.Project, targetTrack, selectedSinger));
-                if (!string.IsNullOrEmpty(selectedSinger.Id) &&
-                    Preferences.Default.SingerPhonemizers.TryGetValue(selectedSinger.Id, out var phonemizerName) &&
-                    TryChangePhonemizer(targetTrack, phonemizerName)) {
-                } else if (!string.IsNullOrEmpty(selectedSinger.DefaultPhonemizer)) {
-                    TryChangePhonemizer(targetTrack, selectedSinger.DefaultPhonemizer);
+                var currentFactory = PhonemizerFactory.Get(targetTrack.Phonemizer.GetType());
+                // Keep the current phonemizer when the new singer still supports it
+                // (e.g. DiffSinger → DiffSinger with the same language phonemizer).
+                if (!IsPhonemizerAllowedForTrack(currentFactory, targetTrack)) {
+                    if (!string.IsNullOrEmpty(selectedSinger.Id) &&
+                        Preferences.Default.SingerPhonemizers.TryGetValue(selectedSinger.Id, out var phonemizerName) &&
+                        TryChangePhonemizer(targetTrack, phonemizerName)) {
+                    } else if (!string.IsNullOrEmpty(selectedSinger.DefaultPhonemizer)) {
+                        TryChangePhonemizer(targetTrack, selectedSinger.DefaultPhonemizer);
+                    } else {
+                        TryChangePhonemizer(targetTrack, currentFactory?.Id ?? string.Empty);
+                    }
                 }
                 if (!selectedSinger.Found || targetTrack.RendererSettings.Renderer is Core.Render.SineRenderer || selectedSinger.SingerType != targetTrack.RendererSettings.Renderer?.SingerType) {
                     var settings = new URenderSettings();
@@ -391,10 +415,20 @@ namespace OpenUtau.App.ViewModels {
 
         public void RefreshPhonemizers() {
             var items = new List<MenuItemViewModel>();
-            var available = PhonemizerFactory.EnumerateForSinger(track.Singer).ToArray();
+            var allForEngine = PhonemizerFactory.EnumerateForSinger(track.Singer).ToArray();
+            DiffSingerUtils.PartitionPhonemizersByDictionary(
+                track.Singer, allForEngine, out var available, out var unsupported);
             var availableTypes = available.Select(factory => factory.type).ToHashSet();
             bool flatMenu = PhonemizerFactory.UsesFlatPhonemizerMenu(track.Singer);
-            //Singer default
+            var listed = new HashSet<Type>();
+
+            void AddSeparatorIfNeeded() {
+                if (items.Count > 0) {
+                    items.Add(MenuLineSeparator());
+                }
+            }
+
+            // 1) Singer default
             if (track.Singer != null && track.Singer.Found) {
                 var factory = FindPhonemizerByName(track.Singer.DefaultPhonemizer);
                 if (factory != null && availableTypes.Contains(factory.type)) {
@@ -403,46 +437,82 @@ namespace OpenUtau.App.ViewModels {
                         SelectPhonemizerCommand,
                         ThemeManager.GetString("tracks.singerdefault"),
                         AllSetPhonemizerCommand));
+                    listed.Add(factory.type);
                 }
             }
-            //Recently used phonemizers
+
+            // 2) Recently used (preserve recency order; skip already listed)
             var recentItems = Preferences.Default.RecentPhonemizers
                 .Select(name => FindPhonemizerByName(name))
-                .Where(factory => factory != null && availableTypes.Contains(factory.type))
-                .OrderBy(factory => factory!.tag)
-                .Select(factory => new PhonemizerMenuItemViewModel(factory!, SelectPhonemizerCommand, null, AllSetPhonemizerCommand))
+                .Where(factory => factory != null
+                    && availableTypes.Contains(factory.type)
+                    && !listed.Contains(factory.type))
+                .Cast<PhonemizerFactory>()
+                .Select(factory => new PhonemizerMenuItemViewModel(
+                    factory, SelectPhonemizerCommand, null, AllSetPhonemizerCommand))
                 .ToArray();
-            items.AddRange(recentItems);
+            if (recentItems.Length > 0) {
+                AddSeparatorIfNeeded();
+                items.AddRange(recentItems);
+                foreach (var item in recentItems) {
+                    if (item.CommandParameter is PhonemizerFactory factory) {
+                        listed.Add(factory.type);
+                    }
+                }
+            }
+
+            // 3) All other supported phonemizers for this singer engine
             if (flatMenu) {
-                var listed = items
-                    .Select(item => item.CommandParameter)
-                    .OfType<PhonemizerFactory>()
-                    .Select(factory => factory.type)
-                    .ToHashSet();
                 var remaining = available
                     .Where(factory => !listed.Contains(factory.type))
                     .OrderBy(factory => factory.tag)
                     .ThenBy(factory => factory.name)
-                    .Select(factory => new PhonemizerMenuItemViewModel(factory, SelectPhonemizerCommand, null, AllSetPhonemizerCommand))
+                    .Select(factory => new PhonemizerMenuItemViewModel(
+                        factory, SelectPhonemizerCommand, null, AllSetPhonemizerCommand))
                     .ToArray();
-                if (remaining.Length > 0 && items.Count > 0) {
-                    items.Add(MenuLineSeparator());
+                if (remaining.Length > 0) {
+                    AddSeparatorIfNeeded();
+                    items.AddRange(remaining);
+                    foreach (var item in remaining) {
+                        if (item.CommandParameter is PhonemizerFactory factory) {
+                            listed.Add(factory.type);
+                        }
+                    }
                 }
-                items.AddRange(remaining);
             } else {
-                // Classic UTAU: language groups directly under the menu
-                if (items.Count > 0) {
-                    items.Add(MenuLineSeparator());
+                var rest = available.Where(factory => !listed.Contains(factory.type)).ToArray();
+                if (rest.Length > 0) {
+                    AddSeparatorIfNeeded();
+                    items.AddRange(rest.GroupBy(factory => factory.language)
+                        .OrderBy(group => group.Key)
+                        .Select(group => new MenuItemViewModel() {
+                            Header = GetPhonemizerGroupHeader(group.Key),
+                            Items = group.OrderBy(factory => factory.tag).ThenBy(factory => factory.name)
+                                .Select(factory => new PhonemizerMenuItemViewModel(
+                                    factory, SelectPhonemizerCommand, null, AllSetPhonemizerCommand))
+                                .ToArray(),
+                        }));
+                    foreach (var factory in rest) {
+                        listed.Add(factory.type);
+                    }
                 }
-                items.AddRange(available.GroupBy(factory => factory.language)
-                    .OrderBy(group => group.Key)
-                    .Select(group => new MenuItemViewModel() {
-                        Header = GetPhonemizerGroupHeader(group.Key),
-                        Items = group.OrderBy(factory => factory.tag).ThenBy(factory => factory.name)
-                            .Select(factory => new PhonemizerMenuItemViewModel(factory, SelectPhonemizerCommand, null, AllSetPhonemizerCommand))
-                            .ToArray(),
-                    }));
             }
+
+            // 4) DiffSinger: same engine, but dedicated dsdict-*.yaml missing from voicebank
+            var unsupportedRemaining = unsupported
+                .Where(factory => !listed.Contains(factory.type))
+                .ToArray();
+            if (unsupportedRemaining.Length > 0) {
+                AddSeparatorIfNeeded();
+                items.Add(new MenuItemViewModel {
+                    Header = ThemeManager.GetString("tracks.phonemizer.unsupported"),
+                    IsEnabled = false,
+                    Height = 28,
+                });
+                items.AddRange(unsupportedRemaining.Select(factory => new PhonemizerMenuItemViewModel(
+                    factory, SelectPhonemizerCommand, null, AllSetPhonemizerCommand)));
+            }
+
             PhonemizerMenuItems = items.ToArray();
             this.RaisePropertyChanged(nameof(PhonemizerMenuItems));
         }

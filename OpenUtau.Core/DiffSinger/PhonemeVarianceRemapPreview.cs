@@ -35,10 +35,13 @@ namespace OpenUtau.Core.DiffSinger {
             var types = PhonemeTypeLookup.TryFromSinger(singer);
             var remapped = PhonemeVarianceRemap.ApplyIfEnabled(
                 phrase, userSamples, abbr, frameMs, headFrames, tailFrames, types);
-            double startMs = phrase.positionMs - headFrames * frameMs;
-            ticks = Enumerable.Range(0, totalFrames)
-                .Select(i => (float)phrase.timeAxis.MsPosToTickPos(startMs + i * frameMs) - partPosition)
-                .ToArray();
+            double startMs = DiffSingerUtils.InferenceStartMs(phrase, headFrames * frameMs);
+            var tickScratch = new int[totalFrames];
+            phrase.timeAxis.SampleMsToTickPos(startMs, frameMs, tickScratch.AsSpan());
+            ticks = new float[totalFrames];
+            for (int i = 0; i < totalFrames; i++) {
+                ticks[i] = tickScratch[i] - partPosition;
+            }
             values = remapped;
             return values.Length >= 2;
         }

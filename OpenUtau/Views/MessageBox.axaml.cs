@@ -21,7 +21,7 @@ using SharpCompress;
 
 namespace OpenUtau.App.Views {
     public partial class MessageBox : Window {
-        public enum MessageBoxButtons { Ok, OkCancel, YesNo, YesNoCancel, OkCopy, DropProjectOpenImportCancel }
+        public enum MessageBoxButtons { Ok, OkCancel, YesNo, YesNoCancel, OkCopy, DropProjectOpenImportCancel, OpenAnywayCancel }
         public enum MessageBoxResult { Ok, Cancel, Yes, No, OpenPackageManager, OpenUrl }
 
         public MessageBox() {
@@ -53,9 +53,9 @@ namespace OpenUtau.App.Views {
         public static Task<MessageBoxResult> ShowError(Window parent, Exception? e, string message = "", bool fromNotif = false) {
             string text = message;
             string title = ThemeManager.GetString("errors.caption");
-            if (fromNotif) {
-                IReadOnlyList<Window> dialogs = ((IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!).Windows;
-                foreach (var dialog in dialogs) {
+            if (fromNotif
+                && Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
+                foreach (var dialog in desktop.Windows) {
                     if (dialog.IsActive) {
                         parent = dialog;
                         break;
@@ -186,6 +186,10 @@ namespace OpenUtau.App.Views {
                 AddButton(ThemeManager.GetString("dialogs.dropproject.open"), MessageBoxResult.Yes);
                 AddButton(ThemeManager.GetString("dialogs.dropproject.import"), MessageBoxResult.No);
                 AddButton(ThemeManager.GetString("dialogs.messagebox.cancel"), MessageBoxResult.Cancel, true);
+            }
+            if (buttons == MessageBoxButtons.OpenAnywayCancel) {
+                AddButton(ThemeManager.GetString("dialogs.project.versiontoonew.openanyway"), MessageBoxResult.Yes);
+                AddButton(ThemeManager.GetString("button.cancel"), MessageBoxResult.Cancel, true);
             }
 
             if (buttons == MessageBoxButtons.OkCancel || buttons == MessageBoxButtons.YesNoCancel)

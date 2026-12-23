@@ -445,7 +445,7 @@ jobs:
             - Command line only, with CHiAKi, for AI agents and servers: [x64 .tar.gz](${{ env.REPO_URL }}/releases/download/${{ needs.prepare.outputs.tag }}/OpenUtau-Chiaki-cli-linux-x64.tar.gz) · [ARM64 .tar.gz](${{ env.REPO_URL }}/releases/download/${{ needs.prepare.outputs.tag }}/OpenUtau-Chiaki-cli-linux-arm64.tar.gz)
 
             ### Notes
-            - Windows settings stay in Documents\OpenUtau-Chiaki.
+            - Windows settings stay in Documents\OpenUtau-Chiaki when installed with Setup; the portable version keeps them in its own folder.
             - macOS: install from the DMG once; later versions update in-app.
             - Linux: download new builds from Releases.
             - For AI agents: each build has the MCP server and command line inside, as `OpenUtau.Cli` next to the app's executable (macOS: `/Applications/OpenUtau-Chiaki.app/Contents/MacOS/OpenUtau.Cli`). See the README.

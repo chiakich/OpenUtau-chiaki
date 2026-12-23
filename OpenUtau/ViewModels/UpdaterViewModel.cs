@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -19,10 +18,9 @@ namespace OpenUtau.App.ViewModels {
         public const string IssuesUrl = UpdateRepoUrl + "/issues";
         // Optional: a GitHub token raises the API's rate limit for listing releases.
         public const string UpdateTokenEnvVar = "OPENUTAU_CHIAKI_GITHUB_TOKEN";
+        /// <summary>Velopack pack id = install root under %LocalAppData%\{id}\current.</summary>
         public const string VelopackPackId = "OpenUtau.Chiaki";
 
-        public string AppVersion => $"v{Assembly.GetEntryAssembly()?.GetName().Version}";
-        public bool IsDarkMode => ThemeManager.IsDarkMode;
         [Reactive] public partial string UpdaterStatus { get; set; }
         [Reactive] public partial string ReleaseNotes { get; set; }
         [Reactive] public partial bool HasReleaseNotes { get; set; }

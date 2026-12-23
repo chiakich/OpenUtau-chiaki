@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             x:Class="OpenUtau.App.Controls.LunaiBrandBanner"
+             Width="400" Height="200"
+             ClipToBounds="True">
+  <!-- Chiaki artwork in upstream's banner, so its callers stay as upstream has them. -->
+  <Grid ClipToBounds="True">
+    <Image Width="96" Height="96" Margin="0,20,0,0"
+           HorizontalAlignment="Center" VerticalAlignment="Top"
+           Source="/Assets/open-utau.ico"/>
+    <Image x:Name="SplashLogoDark" Height="28" Margin="0,124,0,0"
+           HorizontalAlignment="Center" VerticalAlignment="Top" IsVisible="False"
+           Source="/Assets/logotype-w.png"/>
+    <Image x:Name="SplashLogoLight" Height="28" Margin="0,124,0,0"
+           HorizontalAlignment="Center" VerticalAlignment="Top" IsVisible="False"
+           Source="/Assets/logotype.png"/>
+    <TextBlock x:Name="VersionText" Margin="0,156,0,0"
+               HorizontalAlignment="Center" VerticalAlignment="Top"
+               FontSize="11"
+               Foreground="{DynamicResource ForegroundBrushSecondary}"
+               Text=""/>
+  </Grid>
+</UserControl>

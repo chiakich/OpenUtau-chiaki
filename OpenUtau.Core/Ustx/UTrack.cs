@@ -70,6 +70,13 @@ namespace OpenUtau.Core.Ustx {
     }
 
     public class UTrack {
+        private Guid id = Guid.NewGuid();
+        /// <summary>Stable UUID for this track, saved in the .ustx file (DAW protocol 1.3).</summary>
+        [YamlMember(Order = -1)]
+        public Guid Id {
+            get => id;
+            set => id = value == Guid.Empty ? Guid.NewGuid() : value;
+        }
         public string singer;
         public string phonemizer;
         public URenderSettings RendererSettings { get; set; } = new URenderSettings();
@@ -134,6 +141,10 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public bool TryGetExpDescriptor(UProject project, string abbr, out UExpressionDescriptor descriptor) {
+            descriptor = null!;
+            if (string.IsNullOrEmpty(abbr) || project?.expressions == null) {
+                return false;
+            }
             if (abbr == Format.Ustx.CLR && VoiceColorExp != null) {
                 descriptor = VoiceColorExp;
                 return true;
@@ -141,20 +152,21 @@ namespace OpenUtau.Core.Ustx {
                 descriptor = VoiceColor2Exp;
                 return true;
             }
-            var trackExp = TrackExpressions.FirstOrDefault(e => e.abbr == abbr);
+            var trackExp = TrackExpressions?.FirstOrDefault(e => e != null && e.abbr == abbr);
             if (trackExp != null) {
                 descriptor = trackExp;
                 return true;
-            } else if (project.expressions.TryGetValue(abbr, out descriptor)) {
+            } else if (project.expressions.TryGetValue(abbr, out descriptor) && descriptor != null) {
                 return true;
             }
+            descriptor = null!;
             return false;
         }
 
         public List<UExpressionDescriptor> GetSupportedExps(UProject project) {
             var list = new List<UExpressionDescriptor>();
-            var renderer = RendererSettings.Renderer;
-            if (renderer == null) {
+            var renderer = RendererSettings?.Renderer;
+            if (renderer == null || project?.expressions == null) {
                 return list;
             }
             foreach (var descriptor in project.expressions.Values) {
@@ -171,6 +183,34 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
             return list;
+        }
+
+        /// <summary>
+        /// Whether a part curve looks like a vocal mode carried over from another editor, which is offered for
+        /// remapping onto a DiffSinger voice color when a project is opened. Voice color curves and any curve the
+        /// track's renderer supports (e.g. DiffSinger's velc) are this track's own expressions, not imported modes.
+        /// </summary>
+        public bool IsImportedVocalModeCurve(UCurve curve) {
+            if (curve?.descriptor == null) {
+                return false;
+            }
+            // Voice color curves are cl01, cl02, ...; an imported mode such as "Clear" (abbr "clear") is not one.
+            if (curve.abbr.Length > 2 && curve.abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase)
+                && curve.abbr.Substring(2).All(char.IsDigit)) {
+                return false;
+            }
+            if (RendererSettings?.Renderer?.SupportsExpression(curve.descriptor) == true) {
+                return false;
+            }
+            // Fixed denylist: default project curves and Lunai DiffSinger-only curves that may not be
+            // advertised via SupportsExpression when optional prefs/embeds are off.
+            return curve.abbr != Format.Ustx.DYN && curve.abbr != Format.Ustx.PITD && curve.abbr != Format.Ustx.TENC &&
+                curve.abbr != Format.Ustx.BREC && curve.abbr != Format.Ustx.GENC && curve.abbr != Format.Ustx.VOIC &&
+                curve.abbr != Format.Ustx.SHFC && curve.abbr != Format.Ustx.CLR && curve.abbr != Format.Ustx.CLRY &&
+                curve.abbr != Format.Ustx.XSY && curve.abbr != Format.Ustx.GRWC && curve.abbr != Format.Ustx.OPEC &&
+                curve.abbr != DiffSinger.DiffSingerUtils.VELC && curve.abbr != DiffSinger.DiffSingerUtils.ENE &&
+                curve.abbr != DiffSinger.DiffSingerUtils.PEXP && curve.abbr != DiffSinger.DiffSingerUtils.VPIT &&
+                curve.abbr != DiffSinger.DiffSingerUtils.AF0Z;
         }
 
         public void OnSingerRefreshed() {

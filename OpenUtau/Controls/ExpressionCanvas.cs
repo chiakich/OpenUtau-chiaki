@@ -84,27 +84,27 @@ namespace OpenUtau.App.Controls {
             pointGeometry = new EllipseGeometry(new Rect(-2.5, -2.5, 5, 5));
             circleGeometry = new EllipseGeometry(new Rect(-4.5, -4.5, 9, 9));
             MessageBus.Current.Listen<NotesRefreshEvent>()
-                .Subscribe(_ => InvalidateVisual());
+                .Subscribe(_ => CoalescedInvalidate.Request(this));
             MessageBus.Current.Listen<NotesSelectionEvent>()
                 .Subscribe(e => {
                     selectedNotes.Clear();
                     selectedNotes.UnionWith(e.selectedNotes);
                     selectedNotes.UnionWith(e.tempSelectedNotes);
-                    InvalidateVisual();
+                    CoalescedInvalidate.Request(this);
                 });
             MessageBus.Current.Listen<CurveSelectionEvent>()
                 .Subscribe(e => {
                     curveSelection = e.selection;
-                    InvalidateVisual();
+                    CoalescedInvalidate.Request(this);
                 });
             MessageBus.Current.Listen<ThemeChangedEvent>()
                 .Subscribe(_ => {
                     cachedFillBrush = null;
                     cachedFillBrushKey = null;
-                    InvalidateVisual();
+                    CoalescedInvalidate.Request(this);
                 });
             MessageBus.Current.Listen<ExpressionCurveStyleChangedEvent>()
-                .Subscribe(_ => InvalidateVisual());
+                .Subscribe(_ => CoalescedInvalidate.Request(this));
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
@@ -112,11 +112,13 @@ namespace OpenUtau.App.Controls {
             if (change.Property == PartProperty ||
                 change.Property == KeyProperty ||
                 change.Property == TickWidthProperty ||
-                change.Property == TickOffsetProperty) {
+                change.Property == TickOffsetProperty ||
+                change.Property == BoundsProperty ||
+                change.Property == DataContextProperty) {
                 cachedFillBrush = null;
                 cachedFillBrushKey = null;
+                CoalescedInvalidate.Request(this);
             }
-            InvalidateVisual();
         }
 
         public override void Render(DrawingContext context) {
@@ -310,7 +312,18 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        static IPen DrivenPen => new Pen(ThemeManager.FinalPitchBrush, 1.5, new DashStyle(new double[] { 3, 2 }, 0));
+        static IPen? drivenPen;
+        static IBrush? drivenPenBrush;
+        static IPen DrivenPen {
+            get {
+                var brush = ThemeManager.FinalPitchBrush;
+                if (drivenPen == null || !ReferenceEquals(drivenPenBrush, brush)) {
+                    drivenPenBrush = brush;
+                    drivenPen = new Pen(brush, 1.5, new DashStyle(new double[] { 3, 2 }, 0));
+                }
+                return drivenPen;
+            }
+        }
 
         /// <summary>A masked curve's runs; nothing is drawn where it has no value.</summary>
         private void DrawMaskedCurve(DrawingContext context, NotesViewModel viewModel, UExpressionDescriptor descriptor,
@@ -351,7 +364,7 @@ namespace OpenUtau.App.Controls {
                             || phrase.position - part.position > rightTick || phrase.end - part.position < leftTick) {
                         continue;
                     }
-                    int start = phrase.position - phrase.leading - part.position;
+                    int start = phrase.position - phrase.pitchLeading - part.position;
                     int startIdx = (int)Math.Max(0, (leftTick - start) / 5);
                     int endIdx = (int)Math.Min(values.Length, (rightTick - start) / 5 + 1);
                     var points = new Points();

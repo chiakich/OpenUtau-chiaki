@@ -148,6 +148,28 @@
 
             <TextBlock Classes="prefSubgroupTitle"
 
+                       Text="{DynamicResource prefs.appearance.uiscale}"/>
+
+            <Grid Classes="prefSliderRow" ColumnDefinitions="44,8,*,8,Auto">
+
+              <TextBlock Grid.Column="0" VerticalAlignment="Center"
+
+                         Text="{Binding UiScale, StringFormat={}{0:P0}}"/>
+
+              <Slider x:Name="UiScaleSlider" Grid.Column="2" VerticalAlignment="Center" Classes="fader"
+
+                      Minimum="0.75" Maximum="2.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
+
+                      Value="{Binding UiScale}"/>
+
+              <Button Grid.Column="4" Classes="workspacePanelButton" Content="100%" MinWidth="60"
+
+                      HorizontalContentAlignment="Center" Command="{Binding ResetUiScale}"/>
+
+            </Grid>
+
+            <TextBlock Classes="prefSubgroupTitle"
+
                        Text="{DynamicResource prefs.appearance.customfont}"/>
 
             <Grid Classes="prefRow" ColumnDefinitions="*,Auto,Auto">
@@ -185,6 +207,14 @@
               <TextBlock Text="{DynamicResource prefs.appearance.customfont.notes}"/>
 
               <ToggleSwitch IsChecked="{Binding UseUiFontForNotes}"/>
+
+            </Grid>
+
+            <Grid Classes="prefRow" ColumnDefinitions="*,Auto">
+
+              <TextBlock Text="{DynamicResource prefs.appearance.reduceanimations}"/>
+
+              <ToggleSwitch IsChecked="{Binding ReduceAnimations}"/>
 
             </Grid>
 
@@ -448,14 +478,6 @@
             </Grid>
 
             -->
-
-            <Grid Classes="prefRow" ColumnDefinitions="*,Auto">
-
-              <TextBlock Text="{DynamicResource prefs.appearance.reduceanimations}"/>
-
-              <ToggleSwitch IsChecked="{Binding ReduceAnimations}"/>
-
-            </Grid>
 
           </StackPanel>
 

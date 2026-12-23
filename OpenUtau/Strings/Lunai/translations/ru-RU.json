@@ -205,6 +205,9 @@
   "prefs.diffsinger.section.debug": "Отладка",
   "prefs.diffsinger.section.general": "Общие",
   "prefs.diffsinger.section.pitch": "Pitch и F0",
+  "prefs.diffsinger.pitchsourcesinger": "Войсбанк-источник питча",
+  "prefs.diffsinger.pitchsourcesinger.hint": "DiffSinger банк с моделью питча для Ctrl+Alt+Shift+R (Загрузить питч из войсбанка-источника) на любом движке трека (DiffSinger, Enunu, Voicevox, Classic). При разных словарях фонемы/алиасы подбираются похожие.",
+  "prefs.diffsinger.pitchsourcesinger.none": "(Нет)",
   "prefs.diffsinger.section.quality": "Качество",
   "prefs.diffsinger.section.renderquality": "Качество рендера",
   "prefs.diffsinger.section.steps": "Шаги рендера",
@@ -369,5 +372,10 @@
   "progress.stoprender": "Остановить текущий рендер",
   "progress.diffsinger.loading.vocoder": "загрузка vocoder…",
   "progress.diffsinger.loading.acoustic": "загрузка acoustic…",
-  "progress.diffsinger.loading.variance": "загрузка variance…"
+  "progress.diffsinger.loading.variance": "загрузка variance…",
+  "progress.splash.starting": "Запуск…",
+  "progress.splash.tools": "Загрузка ресэмплеров и wavtools…",
+  "progress.splash.plugins": "Загрузка плагинов…",
+  "progress.splash.audio": "Инициализация звука…",
+  "progress.splash.ui": "Открытие редактора…"
 }
