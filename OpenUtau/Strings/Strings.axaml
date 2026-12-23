@@ -99,6 +99,10 @@
   <system:String x:Key="context.timeline.deltempo">Delete tempo change at {0}</system:String>
   <system:String x:Key="context.timeline.deltimesig">Delete time signature change</system:String>
 
+  <system:String x:Key="dawintegration.binding.missing">(deleted track)</system:String>
+  <system:String x:Key="dawintegration.binding.none">(no track)</system:String>
+  <system:String x:Key="dawintegration.col.track">Track</system:String>
+  <system:String x:Key="dawintegration.binding.duplicate">{0} plugins play the track {1}, so it sounds louder in the DAW.</system:String>
   <system:String x:Key="dawintegration.caption">DAW Integration</system:String>
   <system:String x:Key="dawintegration.col.apiversion">API</system:String>
   <system:String x:Key="dawintegration.col.compatibility">Status</system:String>
@@ -175,6 +179,9 @@
   <system:String x:Key="debug.copylog">Copy Log</system:String>
   <system:String x:Key="debug.reverselogorder">Reverse Log Order</system:String>
 
+  <system:String x:Key="dialogs.autosave.warning.caption">Autosave Warning</system:String>
+  <system:String x:Key="dialogs.autosave.warning.message">The project opened is an autosaved project.
+Make sure this is the project you want to open.</system:String>
   <system:String x:Key="dialogs.about.caption">About OpenUTAU</system:String>
   <system:String x:Key="dialogs.about.message">
 OpenUtau aims to be an open source editing environment for UTAU community, with a modern user experience and intelligent phonological support. Visit us on Github.</system:String>
@@ -240,6 +247,8 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="errors.diffsinger.downloadvocoder1">Error loading vocoder </system:String>
   <system:String x:Key="errors.diffsinger.downloadvocoder2">. Please download vocoder from </system:String>
   <system:String x:Key="errors.editing.autopitch.unsupported">The current voicebank doesn't support generating pitch curve. Please use a Diffsinger or Enunu voicebank.</system:String>
+  <system:String x:Key="errors.editing.autopitch.nosource">No DiffSinger pitch source voicebank is selected. Choose one with a pitch model in DiffSinger settings.</system:String>
+  <system:String x:Key="errors.editing.autopitch.sourcefailed">Failed to generate pitch from the source voicebank for some phrases. Check the log for details.</system:String>
   <system:String x:Key="errors.encryptedarchive">Encrypted archive files are not supported. Please open the Singer folder from Tools > Preferences > Paths and extract the archive file manually to this location.</system:String>
   <system:String x:Key="errors.expression.abbrlong">Abbreviation must be between 1 and 4 characters long</system:String>
   <system:String x:Key="errors.expression.abbrset">Abbreviation must be set</system:String>
@@ -250,6 +259,7 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="errors.expression.marge">The following expressions have been merged due to duplicate flags</system:String>
   <system:String x:Key="errors.expression.min">Min must be smaller than max</system:String>
   <system:String x:Key="errors.expression.name">Name must be set</system:String>
+  <system:String x:Key="errors.failed.autosave">Could not autosave. Check your project file.</system:String>
   <system:String x:Key="errors.failed.export">Failed to export</system:String>
   <system:String x:Key="errors.failed.importaudio">Failed to import audio</system:String>
   <system:String x:Key="errors.failed.importfiles">Failed to import files</system:String>
@@ -461,11 +471,16 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="menu.file.exportaudio">Export Audio</system:String>
   <system:String x:Key="menu.file.exportds">Export DiffSinger Scripts To</system:String>
   <system:String x:Key="menu.file.exportmidi">Export Midi File</system:String>
+  <system:String x:Key="menu.file.exportvvproj">Export Vvproj File</system:String>
   <system:String x:Key="menu.file.exportmixdown">Mixdown To Wav File</system:String>
+  <system:String x:Key="menu.file.exportmixdownrange">Mixdown Selected Range To Wav File</system:String>
   <system:String x:Key="menu.file.exportproject">Export Project</system:String>
+  <system:String x:Key="menu.file.exportsvp">Export Svp File</system:String>
+  <system:String x:Key="menu.file.exportsvpsv1">Export Svp File (SV1 Compatible)</system:String>
   <system:String x:Key="menu.file.exportust">Export Ust Files</system:String>
   <system:String x:Key="menu.file.exportustto">Export Ust Files To...</system:String>
   <system:String x:Key="menu.file.exportwav">Export Wav Files</system:String>
+  <system:String x:Key="menu.file.exportwavrangeto">Export Wav Files Of Selected Range To...</system:String>
   <system:String x:Key="menu.file.exportwavto">Export Wav Files To...</system:String>
   <system:String x:Key="menu.file.importaudio">Import Audio...</system:String>
   <system:String x:Key="menu.file.importmidi">Import Midi...</system:String>
@@ -657,6 +672,7 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="pianoroll.menu.notes.hanzitopinyin">Hanzi to pinyin</system:String>
   <system:String x:Key="pianoroll.menu.notes.lengthencrossfade">Lengthen crossfades</system:String>
   <system:String x:Key="pianoroll.menu.notes.loadrenderedpitch">Load rendered pitch</system:String>
+  <system:String x:Key="pianoroll.menu.notes.loadpitchfromsource">Load pitch from source singer</system:String>
   <system:String x:Key="pianoroll.menu.notes.octavedown">Move an octave down</system:String>
   <system:String x:Key="pianoroll.menu.notes.octaveup">Move an octave up</system:String>
   <system:String x:Key="pianoroll.menu.notes.quantize">Quantize to grid size</system:String>
@@ -695,6 +711,7 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="pianoroll.toggle.finalpitch">View Final Pitch to Render (R)</system:String>
   <system:String x:Key="pianoroll.toggle.noteparams">View Note Parameters (\)</system:String>
   <system:String x:Key="pianoroll.toggle.hidepianoroll">Hide Piano Roll</system:String>
+  <system:String x:Key="pianoroll.toggle.keepphonemetiming">Keep Phoneme Timing When Editing Notes</system:String>
   <system:String x:Key="pianoroll.toggle.overwritepitch">Toggle Overwrite Pitch Mode</system:String>
   <system:String x:Key="pianoroll.toggle.phoneme">View Phonemes (O)</system:String>
   <system:String x:Key="pianoroll.toggle.phonemizer">View Phonemizer Tags</system:String>
@@ -776,6 +793,12 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="prefs.advanced.lyricshelper">Lyrics Helper</system:String>
   <system:String x:Key="prefs.advanced.lyricshelper.brackets">Lyrics Helper Adds Brackets</system:String>
   <system:String x:Key="prefs.advanced.rememberfiletypes">Remember these file types in "Open Recent"</system:String>
+  <system:String x:Key="prefs.advanced.autosave.mode">Autosave</system:String>
+  <system:String x:Key="prefs.advanced.autosave.mode.backupfile">Backup file next to the project</system:String>
+  <system:String x:Key="prefs.advanced.autosave.mode.saveexists">Save the project file directly</system:String>
+  <system:String x:Key="prefs.advanced.autosave.mode.off">Disabled</system:String>
+  <system:String x:Key="prefs.advanced.autosave.interval">Autosave interval</system:String>
+  <system:String x:Key="prefs.advanced.autosave.deleteautosave">Delete autosave file on clean exit</system:String>
   <system:String x:Key="prefs.advanced.resamplerlogging">Resampler Logging</system:String>
   <system:String x:Key="prefs.advanced.resamplerlogging.warn">Stores resampler output in log files. This option slows down UI and rendering.</system:String>
   <system:String x:Key="prefs.advanced.stable">Stable</system:String>
@@ -817,6 +840,7 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="prefs.appearance.theme.dark">Dark</system:String>
   <system:String x:Key="prefs.appearance.theme.light">Light</system:String>
   <system:String x:Key="prefs.appearance.trackcolor">Use track color in UI</system:String>
+  <system:String x:Key="prefs.appearance.uiscale">UI Scale</system:String>
   <system:String x:Key="prefs.cache">Cache</system:String>
   <system:String x:Key="prefs.cache.clearonquit">Clear cache on quit</system:String>
   <system:String x:Key="prefs.cache.diffsingertensorcache">DiffSinger Tensor Cache</system:String>
@@ -883,6 +907,7 @@ Warning: this option removes custom presets.</system:String>
   <system:String x:Key="progress.clearingcache">Clearing cache...</system:String>
   <system:String x:Key="progress.loadingsingers">Loading Singers...</system:String>
   <system:String x:Key="progress.saved">Project saved. {0}</system:String>
+  <system:String x:Key="progress.autosaved">Project autosaved. {0}</system:String>
   <system:String x:Key="progress.waitingrendering">Waiting Rendering</system:String>
 
   <system:String x:Key="singererror.aliasfullwidthspaces">Alias contains full-width spaces.</system:String>
@@ -1115,4 +1140,10 @@ Rename the ignored folder to load it.</system:String>
   <system:String x:Key="yamleditor.value">Value: {0}</system:String>
   <system:String x:Key="yamleditor.warnings">Warnings: {0}. OpenUtau ignores these parts; you can still save.</system:String>
   <system:String x:Key="yamleditor.wrongtype">Expected {0}.</system:String>
+  <system:String x:Key="dawintegration.autoconnect">Connect automatically</system:String>
+  <system:String x:Key="dawintegration.autoconnect.tooltip">Connect every OpenUtau Bridge instance as soon as it appears in the DAW, without opening this window. The project has to be saved first. A plugin you disconnect here stays disconnected until it is loaded again.</system:String>
+  <system:String x:Key="dawintegration.connectall">Connect all</system:String>
+  <system:String x:Key="dawintegration.connectall.failed">{0} plugin(s) could not be connected: {1}</system:String>
+  <system:String x:Key="tracks.nosingermatch">No matching singer</system:String>
+  <system:String x:Key="tracks.searchsinger">Search singers</system:String>
 </ResourceDictionary>

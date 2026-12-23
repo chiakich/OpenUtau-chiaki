@@ -66,16 +66,6 @@ namespace OpenUtau.App.Controls {
                 nameof(FadeOut),
                 o => o.FadeOut,
                 (o, v) => o.FadeOut = v);
-        public static readonly DirectProperty<PartControl, double> PianoRollViewTickOffsetProperty =
-            AvaloniaProperty.RegisterDirect<PartControl, double>(
-                nameof(PianoRollViewTickOffset),
-                o => o.PianoRollViewTickOffset,
-                (o, v) => o.PianoRollViewTickOffset = v);
-        public static readonly DirectProperty<PartControl, double> PianoRollViewViewportTicksProperty =
-            AvaloniaProperty.RegisterDirect<PartControl, double>(
-                nameof(PianoRollViewViewportTicks),
-                o => o.PianoRollViewViewportTicks,
-                (o, v) => o.PianoRollViewViewportTicks = v);
 
         // Tick width in pixel.
         public double TickWidth {
@@ -114,14 +104,6 @@ namespace OpenUtau.App.Controls {
             get { return Width - (fadeOut * TickWidth); }
             set { SetAndRaise(FadeOutProperty, ref fadeOut, value); }
         }
-        public double PianoRollViewTickOffset {
-            get => pianoRollViewTickOffset;
-            set => SetAndRaise(PianoRollViewTickOffsetProperty, ref pianoRollViewTickOffset, value);
-        }
-        public double PianoRollViewViewportTicks {
-            get => pianoRollViewViewportTicks;
-            set => SetAndRaise(PianoRollViewViewportTicksProperty, ref pianoRollViewViewportTicks, value);
-        }
 
         private double tickWidth;
         private double trackHeight;
@@ -132,14 +114,15 @@ namespace OpenUtau.App.Controls {
         private bool selected;
         private double fadeIn;
         private double fadeOut;
-        private double pianoRollViewTickOffset;
-        private double pianoRollViewViewportTicks;
         private Geometry pointGeometry;
 
         public readonly UPart part;
         private readonly PartsCanvas partsCanvas;
         private readonly Pen notePen = new Pen(Brushes.White, 3);
         private readonly Pen fadePen = new Pen(Brushes.White);
+        private const double ShowThroughOpacity = 0.5;
+        private const double HatchSpacing = 8;
+        private static readonly IPen hatchPen = new Pen(new SolidColorBrush(Avalonia.Media.Colors.White, 0.25), 1);
         private List<IDisposable> unbinds = new List<IDisposable>();
         private WriteableBitmap? bitmap;
         private int[] bitmapData;
@@ -159,8 +142,6 @@ namespace OpenUtau.App.Controls {
                 (tick, track) => new Point(-tick * TickWidth, -track * TrackHeight))));
             unbinds.Add(this.Bind(ViewWidthProperty, canvas.WhenAnyValue(x => x.Bounds).Select(bounds => bounds.Width)));
             unbinds.Add(this.Bind(TickOffsetProperty, canvas.WhenAnyValue(x => x.TickOffset).Select(tickOffset => tickOffset)));
-            unbinds.Add(this.Bind(PianoRollViewTickOffsetProperty, canvas.GetObservable(PartsCanvas.PianoRollViewTickOffsetProperty)));
-            unbinds.Add(this.Bind(PianoRollViewViewportTicksProperty, canvas.GetObservable(PartsCanvas.PianoRollViewViewportTicksProperty)));
 
             SetPosition();
             Refersh();
@@ -171,7 +152,7 @@ namespace OpenUtau.App.Controls {
                     if (task.IsFaulted) {
                         Log.Error(task.Exception, "Failed to build peaks");
                     } else {
-                        InvalidateVisual();
+                        Redraw();
                     }
                 }, CancellationToken.None, TaskContinuationOptions.None, scheduler);
             }
@@ -184,46 +165,48 @@ namespace OpenUtau.App.Controls {
                 change.Property == TickWidthProperty) {
                 SetPosition();
             }
+            if (change.Property == SelectedProperty) {
+                // Selected parts are drawn on top, and take the pointer first.
+                ZIndex = Selected ? 1 : 0;
+            }
             // Waveforms sample TickOffset/ViewWidth; keep them redrawing on track
             // scroll/resize. Piano-roll viewport props stay out: PartsCanvas already
             // invalidates the open part, and redrawing every part on those changes
             // made piano-roll scroll janky.
             if (change.Property == TickOffsetProperty ||
                 change.Property == ViewWidthProperty) {
-                InvalidateVisual();
+                CoalescedInvalidate.Request(this);
             }
             if (change.Property == SelectedProperty ||
                 change.Property == TextProperty || 
                 change.Property == FadeInProperty ||
                 change.Property == FadeOutProperty) {
-                InvalidateVisual();
+                Redraw();
             }
         }
 
         public void SetPosition() {
             Canvas.SetLeft(this, Offset.X + part.position * tickWidth);
             Canvas.SetTop(this, Offset.Y + part.trackNo * trackHeight);
-        }
-
-        public bool TryHitViewport(Point localPoint) {
-            if (partsCanvas.PianoRollOpenPart != part || pianoRollViewViewportTicks <= 0 || tickWidth <= 0) {
-                return false;
-            }
-            const double inset = 1;
-            double outerWidth = Math.Max(0, Width - 2 * inset);
-            double vpLeft = Math.Max(0, pianoRollViewTickOffset * tickWidth);
-            double vpRight = Math.Min(outerWidth,
-                (pianoRollViewTickOffset + pianoRollViewViewportTicks) * tickWidth);
-            if (vpRight <= vpLeft + 1) {
-                return false;
-            }
-            return localPoint.X >= inset + vpLeft && localPoint.X <= inset + vpRight
-                && localPoint.Y >= inset && localPoint.Y <= Height - inset;
+            DrawnSpan = (part.trackNo, part.position, part.End);
         }
 
         public void SetSize() {
             Width = TickWidth * part.Duration;
             Height = trackHeight;
+            DrawnSpan = (part.trackNo, part.position, part.End);
+        }
+
+        /// <summary>The track and ticks the part was last laid out at.</summary>
+        internal (int trackNo, int start, int end) DrawnSpan { get; private set; }
+
+        /// <summary>
+        /// Redraws the part and the parts overlapping it, after the part changes how it looks:
+        /// a part draws the notes of the parts under it where they overlap.
+        /// </summary>
+        internal void Redraw() {
+            InvalidateVisual();
+            partsCanvas.InvalidateOverlapping(DrawnSpan);
         }
 
         public void Refersh() {
@@ -291,7 +274,7 @@ namespace OpenUtau.App.Controls {
                     if (i == phraseBlocks.Length - 1) {
                         endX = (int)((part.End - part.position) * tickWidth);
                     }
-                    var rect = new Rect(new Point(startX, inset), new Point(endX, Height - inset));
+                    var rect = new Rect(new Point(startX, inset), new Point(endX + 0.5, Height - inset));
                     phraseRects.Add(rect);
                     if (!rendered) {
                         continue;
@@ -307,6 +290,8 @@ namespace OpenUtau.App.Controls {
                 }
             }
 
+            DrawPartsUnder(context);
+
             double visibleLeft = 0;
             double visibleRight = outerRect.Width;
             if (part != null) {
@@ -315,18 +300,6 @@ namespace OpenUtau.App.Controls {
                     (TickOffset + ViewWidth / TickWidth - part.position) * TickWidth);
             }
             context.DrawRectangle(null, borderPen, borderRect, cornerRadius, cornerRadius);
-
-            if (isOpenInPianoRoll && pianoRollViewViewportTicks > 0) {
-                double vpLeft = Math.Max(0, pianoRollViewTickOffset * tickWidth);
-                double vpRight = Math.Min(outerRect.Width,
-                    (pianoRollViewTickOffset + pianoRollViewViewportTicks) * tickWidth);
-                if (vpRight > vpLeft + 1) {
-                    var vpRect = new Rect(outerRect.X + vpLeft, outerRect.Y, vpRight - vpLeft, outerRect.Height);
-                    var vpFill = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
-                    var vpPen = new Pen(Brushes.White, 2);
-                    context.DrawRectangle(vpFill, vpPen, new RoundedRect(vpRect, new CornerRadius(3)));
-                }
-            }
 
             var textLayout = TextLayoutCache.Get(Text, Brushes.White, 12);
             double labelX = outerRect.X + Math.Max(6, visibleLeft + 6);
@@ -340,21 +313,8 @@ namespace OpenUtau.App.Controls {
             if (part == null) {
                 return;
             }
-            if (part is UVoicePart voicePart && voicePart.notes.Count > 0) {
-                // Notes
-                int maxTone = voicePart.notes.Max(note => note.tone);
-                int minTone = voicePart.notes.Min(note => note.tone);
-                if (maxTone - minTone < 52) {
-                    int additional = (52 - (maxTone - minTone)) / 2;
-                    minTone -= additional;
-                    maxTone += additional;
-                }
-                using var pushedState = context.PushTransform(Matrix.CreateScale(1, trackHeight / (maxTone - minTone)));
-                foreach (var note in voicePart.notes) {
-                    var start = new Point((int)(note.position * tickWidth), maxTone - note.tone);
-                    var end = new Point((int)(note.End * tickWidth), maxTone - note.tone);
-                    context.DrawLine(notePen, start, end);
-                }
+            if (part is UVoicePart) {
+                DrawNotes(context);
             } else if (part is UWavePart wavePart) {
                 // Waveform
                 try {
@@ -382,6 +342,67 @@ namespace OpenUtau.App.Controls {
                 if (wavePart.fadeout > 0) {
                     context.DrawLine(fadePen, new Point(Width - 1, Height - 2), new Point(FadeOut, 2));
                 }
+            }
+        }
+
+        /// <summary>
+        /// Where the parts under this one overlap it, shows their notes through it, faded, with
+        /// stripes marking the overlap, under this part's own border, name and notes.
+        /// The overlap is shaped like a Lunai part, so a covered edge looks like it ends there.
+        /// </summary>
+        private void DrawPartsUnder(DrawingContext context) {
+            var visible = new Rect(-Bounds.X, 0, ViewWidth, Bounds.Height);
+            foreach (var under in partsCanvas.PartsUnder(this)) {
+                var overlap = Bounds.Intersect(under.Bounds).Translate(-Bounds.Position);
+                if (overlap.Width <= 1 || overlap.Height <= 1 || !overlap.Intersects(visible)) {
+                    continue;
+                }
+                const double inset = 1;
+                const double cornerRadius = 5;
+                var shape = new RoundedRect(
+                    new Rect(overlap.X + inset, overlap.Y + inset,
+                        Math.Max(0, overlap.Width - 2 * inset),
+                        Math.Max(0, overlap.Height - 2 * inset)),
+                    cornerRadius);
+                using var clip = context.PushClip(shape);
+                using (context.PushOpacity(ShowThroughOpacity))
+                using (context.PushTransform(Matrix.CreateTranslation(under.Bounds.Position - Bounds.Position))) {
+                    under.DrawNotes(context);
+                }
+                for (double x = overlap.Left - overlap.Height; x < overlap.Right; x += HatchSpacing) {
+                    context.DrawLine(hatchPen, new Point(x, overlap.Bottom), new Point(x + overlap.Height, overlap.Top));
+                }
+            }
+        }
+
+        private void DrawNotes(DrawingContext context) {
+            if (part is not UVoicePart voicePart || voicePart.notes.Count == 0) {
+                return;
+            }
+            // Notes — single pass for tone range; skip lines outside the track viewport.
+            int maxTone = int.MinValue;
+            int minTone = int.MaxValue;
+            foreach (var note in voicePart.notes) {
+                if (note.tone > maxTone) maxTone = note.tone;
+                if (note.tone < minTone) minTone = note.tone;
+            }
+            if (maxTone - minTone < 52) {
+                int additional = (52 - (maxTone - minTone)) / 2;
+                minTone -= additional;
+                maxTone += additional;
+            }
+            double leftTickLocal = TickOffset - part.position - 240;
+            double rightTickLocal = TickOffset
+                + ViewWidth / Math.Max(TickWidth, 0.0001)
+                - part.position + 240;
+            using var pushedState = context.PushTransform(Matrix.CreateScale(1, trackHeight / (maxTone - minTone)));
+            foreach (var note in voicePart.notes) {
+                if (note.End < leftTickLocal || note.position > rightTickLocal) {
+                    continue;
+                }
+                var start = new Point((int)(note.position * tickWidth), maxTone - note.tone);
+                var end = new Point((int)(note.End * tickWidth), maxTone - note.tone);
+                context.DrawLine(notePen, start, end);
             }
         }
 
@@ -415,10 +436,11 @@ namespace OpenUtau.App.Controls {
             double stereoChnlAmp = (height - 6.0) / 4;
 
             var timeAxis = Core.DocManager.Inst.Project.timeAxis;
-            DiscreteSignal[] peaks = new DiscreteSignal[wholePeaks.Length];
-            for (int i = 0; i < wholePeaks.Length; i++) {
-                var newSamples = wholePeaks[i].Samples.Skip(skipCount);
-                peaks[i] = new DiscreteSignal(wavePart.peaksSampleRate, newSamples);
+            // Index into original peak buffers with skipCount offset — avoid Skip()+new DiscreteSignal per paint.
+            int channelCount = wholePeaks.Length;
+            int peakLength = wholePeaks[0].Length - skipCount;
+            if (peakLength <= 0) {
+                return;
             }
             int x = 0;
             if (TickOffset <= wavePart.position) {
@@ -429,7 +451,7 @@ namespace OpenUtau.App.Controls {
             double posMs = timeAxis.TickPosToMsPos(posTick);
             double offsetMs = timeAxis.TickPosToMsPos(wavePart.position);
             int sampleIndex = (int)(wavePart.peaksSampleRate * (posMs - offsetMs) * 0.001);
-            sampleIndex = Math.Clamp(sampleIndex, 0, peaks[0].Length);
+            sampleIndex = Math.Clamp(sampleIndex, 0, peakLength);
             using (var frameBuffer = bitmap.Lock()) {
                 Array.Clear(bitmapData, 0, bitmapData.Length);
                 while (x < frameBuffer.Size.Width) {
@@ -439,13 +461,14 @@ namespace OpenUtau.App.Controls {
                     int nextPosTick = (int)(TickOffset + (x + 1) / TickWidth);
                     double nexPosMs = timeAxis.TickPosToMsPos(nextPosTick);
                     int nextSampleIndex = (int)(wavePart.peaksSampleRate * (nexPosMs - offsetMs) * 0.001);
-                    nextSampleIndex = Math.Clamp(nextSampleIndex, 0, peaks[0].Length);
+                    nextSampleIndex = Math.Clamp(nextSampleIndex, 0, peakLength);
                     if (nextSampleIndex > sampleIndex) {
-                        for (int i = 0; i < peaks.Length; ++i) {
-                            var segment = new ArraySegment<float>(peaks[i].Samples, sampleIndex, nextSampleIndex - sampleIndex);
-                            float min = segment.Min();
-                            float max = segment.Max();
-                            double ySpan = peaks.Length == 1 ? monoChnlAmp : stereoChnlAmp;
+                        for (int i = 0; i < channelCount; ++i) {
+                            float[] samples = wholePeaks[i].Samples;
+                            int from = skipCount + sampleIndex;
+                            int to = skipCount + nextSampleIndex;
+                            MinMaxPeaks(samples, from, to, out float min, out float max);
+                            double ySpan = channelCount == 1 ? monoChnlAmp : stereoChnlAmp;
                             double yOffset = i == 1 ? monoChnlAmp : 0;
                             DrawPeak(bitmapData, frameBuffer.Size.Width, x,
                                 (int)(ySpan * (1 + -min) + yOffset) + 2,
@@ -459,6 +482,27 @@ namespace OpenUtau.App.Controls {
                 }
                 Marshal.Copy(bitmapData, 0, frameBuffer.Address, bitmapData.Length);
             }
+        }
+
+        static void MinMaxPeaks(float[] data, int start, int end, out float min, out float max) {
+            min = float.MaxValue;
+            max = float.MinValue;
+            start = Math.Clamp(start, 0, data.Length);
+            end = Math.Clamp(end, 0, data.Length);
+            if (end <= start) {
+                min = 0;
+                max = 0;
+                return;
+            }
+            int count = end - start;
+            int step = count > 2048 ? Math.Max(1, count / 1024) : 1;
+            for (int i = start; i < end; i += step) {
+                float v = data[i];
+                if (v < min) min = v;
+                if (v > max) max = v;
+            }
+            if (min == float.MaxValue) min = 0;
+            if (max == float.MinValue) max = 0;
         }
 
         private void DrawPeak(int[] data, int width, int x, int y1, int y2) {
@@ -497,7 +541,7 @@ namespace OpenUtau.App.Controls {
             }
 
             if (triggerRender) {
-                InvalidateVisual();
+                Redraw();
             }
         }
 
@@ -514,7 +558,7 @@ namespace OpenUtau.App.Controls {
                     return;
                 }
                 phraseBlocks[i] = phraseBlock with { rendered = rendered };
-                InvalidateVisual();
+                Redraw();
                 return;
             }
         }

@@ -21,6 +21,7 @@ using OpenUtau.App.ViewModels;
 using OpenUtau.Classic;
 using OpenUtau.Core;
 using OpenUtau.Core.Analysis;
+using OpenUtau.Core.DawIntegration;
 using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Editing;
 using OpenUtau.Core.Format;
@@ -66,11 +67,13 @@ namespace OpenUtau.App.Views {
 
         // Time range selection state
         private bool isSelectingRange;
+        private bool rangeSelectDragged;
         private Point rangeSelectStartPoint = default;
         private const double RangeSelectThreshold = 5; // pixels
 
         private readonly DispatcherTimer timer;
         private readonly DispatcherTimer autosaveTimer;
+        private DateTime lastAutosave = DateTime.UtcNow;
         private bool forceClose;
 
         private bool shouldOpenPartsContextMenu;
@@ -91,6 +94,11 @@ namespace OpenUtau.App.Views {
             };
             InitializeComponent();
             Log.Information("Initialized main window component.");
+
+            // Edit commands validate once per frame instead of once per pointer move.
+            DocManager.Inst.RequestFrame = action => RequestAnimationFrame(_ => action());
+
+            DawAutoConnector.Inst.Enabled = Preferences.Default.DawAutoConnect;
 
             var smoothViewport = new SmoothViewport(this);
             hScroll = smoothViewport.Scroll(TracksHScrollBar);
@@ -117,20 +125,60 @@ namespace OpenUtau.App.Views {
                         PlaybackManager.Inst.UpdatePlayPos();
                     }
                     var pvm = viewModel.PlaybackViewModel;
+                    bool wasPlaying = pvm.IsPlaying;
+                    bool wasHighlight = pvm.ShowPlayPosHighlight;
                     pvm.PollPlaybackActiveChanged();
-                    pvm.RaisePropertyChanged(nameof(pvm.IsPlaying));
-                    pvm.RaisePropertyChanged(nameof(pvm.ShowPlayPosHighlight));
-                    notesVm?.RefreshPlaybackHighlightVisibility();
-                    viewModel.TracksViewModel.RefreshPlaybackHighlightVisibility();
+                    bool playing = PlaybackManager.Inst.PlayingMaster
+                        || PlaybackManager.Inst.StartingToPlay;
+                    if (pvm.IsPlaying != wasPlaying) {
+                        pvm.RaisePropertyChanged(nameof(pvm.IsPlaying));
+                    }
+                    if (pvm.ShowPlayPosHighlight != wasHighlight) {
+                        pvm.RaisePropertyChanged(nameof(pvm.ShowPlayPosHighlight));
+                    }
+                    if (playing) {
+                        notesVm?.RefreshPlaybackHighlightVisibility();
+                        viewModel.TracksViewModel.RefreshPlaybackHighlightVisibility();
+                    }
+                    // Always poll meters: while paused/stopped UpdatePlaybackLevel decays toward 0.
+                    trackHeaderCanvas?.UpdatePlaybackLevels();
                     notesVm?.SmoothScrollStepFallback();
                     notesVm?.PitchFollowAnimationStepFallback();
                 });
             timer.Start();
 
             autosaveTimer = new DispatcherTimer(
-                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(1),
                 DispatcherPriority.Normal,
-                (sender, args) => DocManager.Inst.AutoSave());
+                (_, _) => {
+                    if (!Preferences.Default.AutosaveEnabled) {
+                        return;
+                    }
+                    if ((DateTime.UtcNow - lastAutosave).TotalSeconds
+                        < Math.Max(1, Preferences.Default.AutosaveIntervalSec)) {
+                        return;
+                    }
+                    lastAutosave = DateTime.UtcNow;
+
+                    bool hasPath = !string.IsNullOrWhiteSpace(DocManager.Inst.Project?.FilePath);
+                    if (Preferences.Default.AutosaveInPlace && hasPath) {
+                        viewModel.SaveProject();
+                        string message = string.Format(
+                            ThemeManager.GetString("progress.saved"), DateTime.Now);
+                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, message, autoClearSeconds: 3));
+                    } else {
+                        var result = DocManager.Inst.AutoSave();
+                        if (result == true) {
+                            string message = string.Format(
+                                ThemeManager.GetString("progress.autosaved"), DateTime.Now);
+                            DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, message, autoClearSeconds: 3));
+                            viewModel.RaisePropertyChanged(nameof(viewModel.Title));
+                        } else if (result == false) {
+                            DocManager.Inst.ExecuteCmd(new ToastNotification(
+                                "MainWindow", "Failed to autosave", "errors.failed.autosave"));
+                        }
+                    }
+                });
             autosaveTimer.Start();
 
             notificationManager = new WindowNotificationManager(this) {
@@ -188,6 +236,20 @@ namespace OpenUtau.App.Views {
             Opened += (_, _) => Dispatcher.UIThread.Post(
                 PianoRollViewModel.WarmUpAppearancePreferences,
                 DispatcherPriority.Background);
+
+            Closed += (_, _) => {
+                if (!Preferences.Default.DeleteAutoSaveOnClose) {
+                    return;
+                }
+                string filePath = DocManager.Inst.Project?.FilePath ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(filePath)) {
+                    Log.Warning("Project filepath is empty, preserving autosave file.");
+                    return;
+                }
+                if (!DocManager.Inst.DeleteAutoSave(filePath)) {
+                    Log.Warning("Project edited is autosaved file, preserving.");
+                }
+            };
         }
 
         public void InitProject() {
@@ -200,7 +262,7 @@ namespace OpenUtau.App.Views {
                 return;
             }
             try {
-                viewModel.OpenProject(new[] { file });
+                await viewModel.OpenProject(new[] { file });
                 viewModel.Page = 1;
             } catch (Exception e) {
                 Log.Error(e, $"Failed to open file {file}");
@@ -460,7 +522,7 @@ namespace OpenUtau.App.Views {
                 if (ContainsSvpFile(files) && importOptions == null) {
                     return;
                 }
-                viewModel.OpenProject(files, importOptions);
+                await OpenProjectWithVersionPromptAsync(files, importOptions);
                 viewModel.Page = 1;
             } catch (Exception e) {
                 Log.Error(e, $"Failed to open files {string.Join("\n", files)}");
@@ -624,6 +686,34 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        async void OnMenuExportMixdownRange(object sender, RoutedEventArgs args) {
+            var project = DocManager.Inst.Project;
+            int startTick = DocManager.Inst.rangeStartTick;
+            int endTick = DocManager.Inst.rangeEndTick;
+            if (endTick <= startTick) {
+                return;
+            }
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportmixdownrange", FilePicker.WAV);
+            if (!string.IsNullOrEmpty(file)) {
+                await PlaybackManager.Inst.RenderMixdown(project, file, startTick, endTick);
+            }
+        }
+
+        async void OnMenuExportWavRangeTo(object sender, RoutedEventArgs args) {
+            var project = DocManager.Inst.Project;
+            int startTick = DocManager.Inst.rangeStartTick;
+            int endTick = DocManager.Inst.rangeEndTick;
+            if (endTick <= startTick) {
+                return;
+            }
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportwavrangeto", FilePicker.WAV);
+            if (!string.IsNullOrEmpty(file)) {
+                await PlaybackManager.Inst.RenderToFiles(project, file, startTick, endTick);
+            }
+        }
+
         async void OnMenuExportWav(object sender, RoutedEventArgs args) {
             var project = DocManager.Inst.Project;
             if (await WarnToSave(project)) {
@@ -721,6 +811,48 @@ namespace OpenUtau.App.Views {
                 this, "menu.file.exportmidi", FilePicker.MIDI);
             if (!string.IsNullOrEmpty(file)) {
                 MidiWriter.Save(file, project);
+            }
+        }
+
+        async void OnMenuExportSvp(object sender, RoutedEventArgs e) {
+            var project = DocManager.Inst.Project;
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportsvp", FilePicker.SVP);
+            if (!string.IsNullOrEmpty(file)) {
+                if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                    file += ".svp";
+                }
+                SVP.Save(file, project);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Saved {file}."));
+            }
+        }
+
+        async void OnMenuExportSvpSv1(object sender, RoutedEventArgs e) {
+            var project = DocManager.Inst.Project;
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportsvpsv1", FilePicker.SVP);
+            if (!string.IsNullOrEmpty(file)) {
+                if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                    file += ".svp";
+                }
+                // SV1 dialect: version 113, without the SV2 only fields, so that
+                // SynthV Studio 1.x can open the file directly.
+                SVP.SaveSv1(file, project);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Saved {file}."));
+            }
+        }
+
+        async void OnMenuExportVvproj(object sender, RoutedEventArgs e) {
+            var project = DocManager.Inst.Project;
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.exportvvproj", FilePicker.VVPROJ);
+            if (!string.IsNullOrEmpty(file)) {
+                if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                    file += ".vvproj";
+                }
+                // VOICEVOX export: singers collapse to a default voice; audio tracks are dropped.
+                Vvproj.Save(file, project);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Saved {file}."));
             }
         }
 
@@ -1322,6 +1454,7 @@ namespace OpenUtau.App.Views {
                 viewModel.PlaybackViewModel.MovePlayPos(left);
             } else if (point.Properties.IsRightButtonPressed) {
                 isSelectingRange = true;
+                rangeSelectDragged = false;
                 rangeSelectStartPoint = point.Position;
                 viewModel.RefreshTimelineContextMenu(viewModel.TracksViewModel.PointToTick(point.Position));
             }
@@ -1336,6 +1469,7 @@ namespace OpenUtau.App.Views {
             } else if (point.Properties.IsRightButtonPressed && isSelectingRange) {
                 double dx = Math.Abs(point.Position.X - rangeSelectStartPoint.X);
                 if (dx >= RangeSelectThreshold) {
+                    rangeSelectDragged = true;
                     UpdateRangeSelection(point.Position);
                 }
             }
@@ -1349,10 +1483,18 @@ namespace OpenUtau.App.Views {
                 var point = args.GetCurrentPoint(control);
                 double dx = Math.Abs(point.Position.X - rangeSelectStartPoint.X);
                 if (dx >= RangeSelectThreshold) {
+                    rangeSelectDragged = true;
                     UpdateRangeSelection(point.Position);
                 }
             }
             args.Pointer.Capture(null);
+        }
+
+        public void TimelineContextMenuOpening(object sender, CancelEventArgs args) {
+            if (rangeSelectDragged) {
+                rangeSelectDragged = false;
+                args.Cancel = true;
+            }
         }
 
         public void TimelineDoubleTapped(object sender, TappedEventArgs args) {
@@ -1379,6 +1521,12 @@ namespace OpenUtau.App.Views {
                 if (args.KeyModifiers == cmdKey) {
                     partEditState = new PartSelectionEditState(control, viewModel, SelectionBox);
                     Cursor = ViewConstants.cursorCross;
+                } else if (pianoRoll != null && control is PartsCanvas partsCanvas
+                    && partsCanvas.HitPianoRollViewport(point.Position)
+                    && pianoRoll.ViewModel?.NotesViewModel is { } notesVmForViewport) {
+                    // The piano roll's view can span parts and the space between them.
+                    partEditState = new PartViewportScrollState(control, viewModel, notesVmForViewport);
+                    Cursor = ViewConstants.cursorHandGrab;
                 } else if (hitControl == control) {
                     viewModel.TracksViewModel.DeselectParts();
                     var part = viewModel.TracksViewModel.MaybeAddPart(point.Position);
@@ -1388,8 +1536,6 @@ namespace OpenUtau.App.Views {
                         Cursor = ViewConstants.cursorSizeAll;
                     }
                 } else if (hitControl is PartControl partControl) {
-                    var localOnPart = args.GetCurrentPoint(partControl).Position;
-                    var notesVm = pianoRoll?.ViewModel?.NotesViewModel;
                     bool fadein = false;
                     bool fadeout = false;
                     if (partControl.part is UWavePart && point.Position.Y < partControl.Bounds.Top + 6) {
@@ -1412,10 +1558,9 @@ namespace OpenUtau.App.Views {
                     } else if (trim) {
                         partEditState = new PartResizeEditState(control, viewModel, partControl.part);
                         Cursor = ViewConstants.cursorSizeWE;
-                    } else if (partControl.TryHitViewport(localOnPart)
-                        && notesVm != null && notesVm.Part == partControl.part) {
-                        partEditState = new PartViewportScrollState(control, viewModel, notesVm, partControl);
-                        Cursor = ViewConstants.cursorHandGrab;
+                    } else if (FindCoveredPartEdge(control, partControl, point.Position, out bool coveredStart) is PartControl covered) {
+                        partEditState = new PartResizeEditState(control, viewModel, covered.part, coveredStart);
+                        Cursor = ViewConstants.cursorSizeWE;
                     } else {
                         partEditState = new PartMoveEditState(control, viewModel, partControl.part);
                         Cursor = ViewConstants.cursorSizeAll;
@@ -1482,8 +1627,11 @@ namespace OpenUtau.App.Views {
                 return;
             }
             var hitControl = control.InputHitTest(point.Position);
-            if (hitControl is PartControl partControl) {
-                var localOnPart = args.GetCurrentPoint(partControl).Position;
+            var partsCanvas = control as PartsCanvas;
+            partsCanvas?.HoverPianoRollViewport(point.Position);
+            if (pianoRoll != null && partsCanvas != null && partsCanvas.HitPianoRollViewport(point.Position)) {
+                Cursor = ViewConstants.cursorHand;
+            } else if (hitControl is PartControl partControl) {
                 bool fadein = false;
                 bool fadeout = false;
                 if (partControl.part is UWavePart && point.Position.Y < partControl.Bounds.Top + 6) {
@@ -1496,10 +1644,8 @@ namespace OpenUtau.App.Views {
                 bool trim = point.Position.X > partControl.Bounds.Right - ViewConstants.ResizeMargin;
                 if (fadein || fadeout) {
                     Cursor = ViewConstants.cursorHand;
-                } else if (skip || trim) {
+                } else if (skip || trim || FindCoveredPartEdge(control, partControl, point.Position, out _) != null) {
                     Cursor = ViewConstants.cursorSizeWE;
-                } else if (partControl.TryHitViewport(localOnPart)) {
-                    Cursor = ViewConstants.cursorHand;
                 } else {
                     Cursor = null;
                 }
@@ -1508,12 +1654,45 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        /// <summary>
+        /// The part whose edge is at the point under the part on top there, so the edges of an
+        /// overlapped part can still be dragged. Parts drawn higher up come first.
+        /// </summary>
+        static PartControl? FindCoveredPartEdge(Control canvas, PartControl top, Point point, out bool fromStart) {
+            fromStart = false;
+            if (canvas is not PartsCanvas partsCanvas) {
+                return null;
+            }
+            foreach (var partControl in partsCanvas.PartsInDrawnOrder().Reverse()) {
+                var bounds = partControl.Bounds;
+                // A press on a selected part goes to the selection, as dragging the group, not to the
+                // edge of a part under it that isn't selected.
+                if (top.Selected && !partControl.Selected) {
+                    continue;
+                }
+                if (partControl == top || !partControl.IsVisible
+                    || point.Y < bounds.Top || point.Y >= bounds.Bottom
+                    || point.X < bounds.Left || point.X > bounds.Right) {
+                    continue;
+                }
+                if (point.X < bounds.Left + ViewConstants.ResizeMargin) {
+                    fromStart = true;
+                    return partControl;
+                }
+                if (point.X > bounds.Right - ViewConstants.ResizeMargin) {
+                    return partControl;
+                }
+            }
+            return null;
+        }
+
         public void PartsCanvasPointerExited(object sender, PointerEventArgs args) {
             // The hover cursor is set on the window; reset it when leaving the canvas from a part edge,
             // otherwise it stays visible wherever nothing overrides it (e.g. around open popups).
             if (partEditState == null) {
                 Cursor = null;
             }
+            (sender as PartsCanvas)?.HoverPianoRollViewport(null);
         }
 
         public void PartsCanvasPointerReleased(object sender, PointerReleasedEventArgs args) {
@@ -2328,9 +2507,15 @@ namespace OpenUtau.App.Views {
             }
         }
 
-        public void OnWelcomeRecovery(object sender, RoutedEventArgs args) {
-            viewModel.OpenProject(new string[] { viewModel.RecoveryPath });
-            viewModel.Page = 1;
+        public async void OnWelcomeRecovery(object sender, RoutedEventArgs args) {
+            try {
+                await OpenProjectWithVersionPromptAsync(new[] { viewModel.RecoveryPath });
+                viewModel.Page = 1;
+            } catch (Exception e) {
+                Log.Error(e, "Failed to open recovery project");
+                _ = await MessageBox.ShowError(this, new MessageCustomizableException(
+                    "Failed to open file", "<translate:errors.failed.openfile>", e));
+            }
         }
 
         void MergePart(UPart part) {
@@ -2499,7 +2684,7 @@ namespace OpenUtau.App.Views {
             if (!track.Singer.Loaded) return;
             var parts = DocManager.Inst.Project.parts.Where(p => p.trackNo == track.TrackNo && p is UVoicePart).Cast<UVoicePart>().ToArray();
             var modes = parts.SelectMany(p => p.curves)
-                .Where(c => c.descriptor != null && IsImportedVocalModeCurve(c.abbr))
+                .Where(track.IsImportedVocalModeCurve)
                 .Select(c => c.descriptor.name)
                 .Where(n => !string.IsNullOrWhiteSpace(n))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -2529,19 +2714,6 @@ namespace OpenUtau.App.Views {
             }
         }
 
-        static bool IsImportedVocalModeCurve(string abbr) {
-            if (string.IsNullOrEmpty(abbr)) return false;
-            if (abbr.StartsWith("cl", StringComparison.OrdinalIgnoreCase)) return false;
-            // Built-in / DiffSinger curves must not be treated as imported vocal modes
-            // (otherwise remapping dialog offers e.g. VPIT → voice color).
-            return abbr != Ustx.DYN && abbr != Ustx.PITD && abbr != Ustx.TENC &&
-                abbr != Ustx.BREC && abbr != Ustx.GENC && abbr != Ustx.VOIC &&
-                abbr != Ustx.SHFC && abbr != Ustx.CLR && abbr != Ustx.CLRY &&
-                abbr != Ustx.OPEC && abbr != Ustx.XSY &&
-                abbr != DiffSingerUtils.VELC && abbr != DiffSingerUtils.ENE &&
-                abbr != DiffSingerUtils.PEXP && abbr != DiffSingerUtils.VPIT &&
-                abbr != DiffSingerUtils.AF0Z;
-        }
         async Task VoiceColorRemappingAsync(UTrack track, string[] oldColors, string[] newColors) {
             var parts = DocManager.Inst.Project.parts
                 .Where(part => part.trackNo == track.TrackNo && part is UVoicePart)
@@ -2660,9 +2832,23 @@ namespace OpenUtau.App.Views {
                     return;
                 }
             }
-            var loaded = Formats.ReadProjects(files, svpOptions);
+            // Always open/adapt any ustx_version; warn after if it differed.
+            UProject[] loaded = Formats.ReadProjects(files, svpOptions, forceOpenNewer: true);
             if (loaded.Length == 0) {
                 return;
+            }
+            var mismatch = loaded.FirstOrDefault(p =>
+                p.openedFromUstxVersion is Version from && from != Ustx.kUstxVersion);
+            if (mismatch?.openedFromUstxVersion is Version fromVer) {
+                await MessageBox.Show(
+                    this,
+                    string.Format(
+                        ThemeManager.GetString("dialogs.project.versionmismatch.message"),
+                        fromVer,
+                        Ustx.kUstxVersion,
+                        mismatch.FilePath ?? string.Empty),
+                    ThemeManager.GetString("dialogs.project.versionmismatch.caption"),
+                    MessageBox.MessageBoxButtons.Ok);
             }
             bool? importTempoOverride = svpOptions != null ? svpOptions.ImportTempo : null;
             await ImportProjectsAsync(loaded, importTempoOverride);
@@ -2703,7 +2889,7 @@ namespace OpenUtau.App.Views {
                     if (ContainsSvpFile(projectFiles) && importOptions == null) {
                         return;
                     }
-                    viewModel.OpenProject(projectFiles, importOptions);
+                    await OpenProjectWithVersionPromptAsync(projectFiles, importOptions);
                 } catch (Exception e) {
                     Log.Error(e, "Failed to open dropped project");
                     _ = await MessageBox.ShowError(this, new MessageCustomizableException("Failed to open file", "<translate:errors.failed.openfile>", e));
@@ -2735,6 +2921,65 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        /// <summary>
+        /// Opens a project. Any ustx_version is accepted and adapted; a warning
+        /// dialog is shown after load when the file version differed.
+        /// </summary>
+        async Task OpenProjectWithVersionPromptAsync(
+                string[] files,
+                ProjectImportOptions? importOptions = null) {
+            try {
+                await viewModel.OpenProject(files, importOptions);
+            } catch (Exception e) {
+                Log.Error(e, "Failed to open project");
+                _ = await MessageBox.ShowError(this, new MessageCustomizableException(
+                    "Failed to open file",
+                    "<translate:errors.failed.openfile>",
+                    e));
+            }
+        }
+
+        async Task PromptOpenNewerProjectAsync(
+                ProjectVersionTooNewException tooNew,
+                ProjectImportOptions? importOptions = null) {
+            // Legacy path: older builds threw ProjectVersionTooNewException.
+            // Current Load never throws for version — open and let OpenProject warn.
+            try {
+                await viewModel.OpenProject(new[] { tooNew.FilePath }, importOptions, forceOpenNewer: true);
+                viewModel.Page = 1;
+            } catch (Exception e) {
+                Log.Error(e, "Failed to open project {Path}", tooNew.FilePath);
+                _ = await MessageBox.ShowError(this, new MessageCustomizableException(
+                    $"Failed to open file {tooNew.FilePath}",
+                    $"<translate:errors.failed.openfile>: {tooNew.FilePath}",
+                    e));
+            }
+        }
+
+        static bool TryGetProjectVersionTooNew(Exception? e, out ProjectVersionTooNewException? tooNew) {
+            tooNew = null;
+            while (e != null) {
+                if (e is ProjectVersionTooNewException found) {
+                    tooNew = found;
+                    return true;
+                }
+                if (e is MessageCustomizableException mce) {
+                    e = mce.SubstanceException;
+                    continue;
+                }
+                if (e is AggregateException ae) {
+                    foreach (var inner in ae.Flatten().InnerExceptions) {
+                        if (TryGetProjectVersionTooNew(inner, out tooNew)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                e = e.InnerException;
+            }
+            return false;
+        }
+
         public void OnNext(UCommand cmd, bool isUndo) {
             // Errors from missing packages become an offer to install them.
             var missingPackages = MissingPackageException.Collect((cmd as ErrorMessageNotification)?.e ?? (cmd as ToastNotification)?.e);
@@ -2752,8 +2997,15 @@ namespace OpenUtau.App.Views {
                            ThemeManager.GetString("dialogs.noresampler.caption"),
                            MessageBox.MessageBoxButtons.Ok);
                         break;
+                    case ProjectVersionTooNewException tooNew:
+                        _ = PromptOpenNewerProjectAsync(tooNew);
+                        break;
                     default:
-                        MessageBox.ShowError(this, notif.e, notif.message, true);
+                        if (TryGetProjectVersionTooNew(notif.e, out var nestedTooNew)) {
+                            _ = PromptOpenNewerProjectAsync(nestedTooNew!);
+                        } else {
+                            MessageBox.ShowError(this, notif.e, notif.message, true);
+                        }
                         break;
                 }
             } else if (cmd is TrackChangeRenderSettingCommand renderSettingCmd && !isUndo) {

@@ -20,6 +20,12 @@ namespace OpenUtau.Core.Ustx {
         public string lyric = NotePresets.Default.DefaultLyric;
         public UPitch pitch;
         public UVibrato vibrato;
+        /// <summary>
+        /// DiffSinger: apply vibrato to VPIT (vocoder) instead of the main pitch
+        /// curve, so the acoustic model stays free of vibrato shake.
+        /// </summary>
+        [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+        public bool vibratoToVpit;
         public int tuning;
         // Fork-only: how much to widen the model's own vibrato when pitch is loaded; null leaves it as sung.
         public float? vibratoScale;
@@ -260,6 +266,7 @@ namespace OpenUtau.Core.Ustx {
                 lyric = lyric,
                 pitch = pitch.Clone(),
                 vibrato = vibrato.Clone(),
+                vibratoToVpit = vibratoToVpit,
                 tuning = tuning,
                 vibratoScale = vibratoScale,
                 PhonemizerOverride = PhonemizerOverride,

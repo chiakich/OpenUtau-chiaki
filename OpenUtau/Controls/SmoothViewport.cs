@@ -190,6 +190,12 @@ namespace OpenUtau.App.Controls {
         private double lastSet;
         private bool active;
 
+        /// <summary>
+        /// Opt-in for <see cref="SmoothScrollViewer"/> only. Piano roll / tracks
+        /// ScrollBars leave this false — same behavior as port commit 445118a30.
+        /// </summary>
+        public bool IgnoreExternalMoves { get; set; }
+
         internal ValueGlide(SmoothViewport viewport, Func<double> get, Action<double> set, Func<double> min, Func<double> max) {
             this.viewport = viewport;
             this.get = get;
@@ -232,6 +238,9 @@ namespace OpenUtau.App.Controls {
         }
 
         private bool MovedElsewhere() {
+            if (IgnoreExternalMoves) {
+                return false;
+            }
             return Math.Abs(get() - lastSet) > 1e-6;
         }
 

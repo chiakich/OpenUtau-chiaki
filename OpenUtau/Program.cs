@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
@@ -23,9 +24,15 @@ namespace OpenUtau.App {
         [STAThread]
         public static void Main(string[] args) {
             // Must be first: Velopack install/update/uninstall hooks exit inside Run().
-            VelopackApp.Build()
-                .SetLogger(new SerilogVelopackLogger())
-                .Run();
+            // FastCallback + association APIs are Windows-only (CA1416); lambdas are not
+            // covered by an outer IsWindows() guard, so registration lives in a
+            // [SupportedOSPlatform("windows")] helper.
+            var velopack = VelopackApp.Build()
+                .SetLogger(new SerilogVelopackLogger());
+            if (OperatingSystem.IsWindows()) {
+                velopack = WithWindowsUstxAssociationHooks(velopack);
+            }
+            velopack.Run();
 
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             InitLogging();
@@ -52,6 +59,11 @@ namespace OpenUtau.App {
             Log.Information($"Singers path = {PathManager.Inst.SingersPath}");
             Log.Information($"Cache path = {PathManager.Inst.CachePath}");
             Log.Information($"System encoding = {Encoding.GetEncoding(0)?.WebName ?? "null"}");
+            // Refresh .ustx association for already-installed builds (hooks only run on
+            // install/update/uninstall). Idempotent; no-ops off Windows / under dotnet run.
+            if (OperatingSystem.IsWindows()) {
+                WindowsUstxAssociation.Install();
+            }
             OpenUtau.Core.Util.InstallLayoutCleanup.Run();
             try {
                 Run(args);
@@ -66,6 +78,14 @@ namespace OpenUtau.App {
                 }
             }
             Log.Information($"Exited.");
+        }
+
+        [SupportedOSPlatform("windows")]
+        static VelopackApp WithWindowsUstxAssociationHooks(VelopackApp app) {
+            return app
+                .OnAfterInstallFastCallback(_ => WindowsUstxAssociation.Install())
+                .OnAfterUpdateFastCallback(_ => WindowsUstxAssociation.Install())
+                .OnBeforeUninstallFastCallback(_ => WindowsUstxAssociation.Uninstall());
         }
 
         // Avalonia configuration, don't remove; also used by visual designer.
@@ -98,7 +118,7 @@ namespace OpenUtau.App {
                     MaxGpuResourceSizeBytes = 256 * 1024 * 1024 // 256 MB (upstream #2410)
                 });
             if (OS.IsLinux() && Core.Util.Preferences.Default.UseWayland) {
-                builder.UseWaylandWithFallback();
+                builder = builder.UseWaylandWithFallback();
             }
             return builder.With(new X11PlatformOptions { EnableIme = true });
         }

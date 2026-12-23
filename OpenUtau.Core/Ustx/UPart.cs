@@ -50,10 +50,21 @@ namespace OpenUtau.Core.Ustx {
         public List<UCurve> curves = new List<UCurve>();
         [YamlMember(Order = 102)]
         public List<UMaskedCurve> maskedCurves = new List<UMaskedCurve>();
+        /// <summary>
+        /// DiffSinger merge-gap bridge phonemes: part-relative tick of the gap
+        /// start (previous phoneme End) → SP (silence) or AP (breath).
+        /// </summary>
+        [YamlMember(Order = 103)]
+        public List<UMergeGapPhoneme> mergeGapPhonemes = new List<UMergeGapPhoneme>();
 
         [YamlIgnore] public List<UPhoneme> phonemes = new List<UPhoneme>();
         [YamlIgnore] public int phonemesRevision = 0;
         [YamlIgnore] public List<RenderPhrase> renderPhrases = new List<RenderPhrase>();
+        /// <summary>
+        /// Smart merge: part-relative tick ranges of logical merge groups (before ≤3s packing).
+        /// Empty when Smart merge is off.
+        /// </summary>
+        [YamlIgnore] public List<(int StartTick, int EndTick)> smartMergeOuterRanges = new();
 
         [YamlIgnore] private PhonemizerResponse phonemizerResponse;
         [YamlIgnore] private Dictionary<string, Phonemizer> overridePhonemizers = new Dictionary<string, Phonemizer>();
@@ -63,6 +74,14 @@ namespace OpenUtau.Core.Ustx {
         [YamlIgnore] private bool renderMixComplete = true;
 
         [YamlIgnore] public bool PhonemesUpToDate => notesTimestamp == phonemesTimestamp;
+
+        /// <summary>
+        /// Phonemes held in place while notes are edited, set by <see cref="PinPhonemesCommand"/>.
+        /// Pinned phonemes show at their pinned position right away, and each phonemizer output
+        /// writes the pins into the phoneme offsets, so they stay there once the pins are gone.
+        /// </summary>
+        [YamlIgnore] internal PhonemePins? phonemePins;
+
         /// <summary>
         /// Whether the last render pass finished every phrase of this part. Play pcm itself
         /// lives in the <see cref="MixPlanner"/> slot registry; this flag only gates the
@@ -73,16 +92,55 @@ namespace OpenUtau.Core.Ustx {
         public override string DisplayName => name;
         public override int Duration { get => duration; set => duration = value; }
 
+        /// <summary>
+        /// The shortest the part can be without cutting a note: up to the end of the note that ends last,
+        /// rounded up to a beat.
+        /// </summary>
         public override int GetMinDurTick(UProject project) {
-            int endTicks = position + (notes.LastOrDefault()?.End ?? 1);
+            // The last note by position isn't always the one that ends last.
+            int endTicks = position + (notes.Count > 0 ? notes.Max(note => note.End) : 1);
             project.timeAxis.TickPosToBarBeat(endTicks, out int bar, out int beat, out int remainingTicks);
-            return project.timeAxis.BarBeatToTickPos(bar, beat + 1) - position;
+            // An end already on a beat stays there, instead of keeping a whole beat more.
+            return project.timeAxis.BarBeatToTickPos(bar, remainingTicks > 0 ? beat + 1 : beat) - position;
         }
+        /// <summary>
+        /// Limits a line of curve values from (x0, y0) to (x1, y1) to the ticks of the part, from its
+        /// start to its end, cutting the line where it crosses them. False when the line lies wholly
+        /// outside the part, where values would have no effect.
+        /// </summary>
+        public bool ClipToPart(ref int x0, ref double y0, ref int x1, ref double y1) {
+            int start = 0;
+            int end = Duration;
+            if (Math.Max(x0, x1) < start || Math.Min(x0, x1) > end) {
+                return false;
+            }
+            (int ax, double ay, int bx, double by) = (x0, y0, x1, y1);
+            double At(int x) => ax == bx ? ay : ay + (by - ay) * (x - ax) / (bx - ax);
+            if (x0 < start) {
+                (x0, y0) = (start, At(start));
+            } else if (x0 > end) {
+                (x0, y0) = (end, At(end));
+            }
+            if (x1 < start) {
+                (x1, y1) = (start, At(start));
+            } else if (x1 > end) {
+                (x1, y1) = (end, At(end));
+            }
+            return true;
+        }
+
+        /// <summary>Whether a tick of the part lies within it.</summary>
+        public bool ContainsTick(int x) => 0 <= x && x <= Duration;
+
         public int GetMinDurTickForNoteEdit(UProject project, int noteEnd) {
             project.timeAxis.TickPosToBarBeat(position + noteEnd - 1, out int bar, out int beat, out int remainingTicks);
             return project.timeAxis.BarBeatToTickPos(bar + 2, 0) - position;
         }
         
+        /// <summary>
+        /// The latest the part can start: one beat before the beat of its first note, leaving room
+        /// for the phonemes before that note. It can be before the part start already.
+        /// </summary>
         public override int GetMaxPosiTick(UProject project) {
             int maxStartTick = position + (notes.FirstOrDefault()?.position ?? Duration);
             project.timeAxis.TickPosToBarBeat(maxStartTick, out int bar, out int beat, out int remainingTicks);
@@ -124,6 +182,26 @@ namespace OpenUtau.Core.Ustx {
         /// </summary>
         internal void ResetOverridePhonemizers() {
             overridePhonemizers.Clear();
+        }
+
+        /// <summary>
+        /// Writes each pin into its phoneme's offset, so the phonemizer output just taken in puts the
+        /// phoneme where it was pinned. Drops the pins once their edit is over.
+        /// </summary>
+        void WritePinnedOffsets() {
+            if (phonemePins == null) {
+                return;
+            }
+            foreach (var phoneme in phonemes) {
+                if (phonemePins.TryGet(phoneme, out int pinned)) {
+                    var o = phoneme.Parent.GetPhonemeOverride(phoneme.index);
+                    int offset = pinned - phoneme.rawPosition;
+                    o.offset = offset == 0 ? null : offset;
+                }
+            }
+            if (phonemePins.Released) {
+                phonemePins = null;
+            }
         }
 
         public override void Validate(ValidateOptions options, UProject project, UTrack track) {
@@ -261,6 +339,7 @@ namespace OpenUtau.Core.Ustx {
                             note.phonemeIndexes = indexes.ToArray();
                         }
                         phonemesTimestamp = resp.timestamp;
+                        WritePinnedOffsets();
                     }
                     phonemizerResponse = null;
                 }
@@ -308,6 +387,11 @@ namespace OpenUtau.Core.Ustx {
                         phoneme.attackTimeDelta = o.attackTimeDelta;
                         phoneme.releaseTimeDelta = o.releaseTimeDelta;
                     }
+                    // Until the phonemizer output for the edit arrives, the offsets are still the
+                    // ones for the old notes, so show pinned phonemes where they were pinned.
+                    if (phonemePins != null && phonemePins.TryGet(phoneme, out int pinned)) {
+                        phoneme.position = pinned;
+                    }
                 }
                 // A phonemizer is expected to return positions in order. Report it when that did
                 // not happen, instead of letting the safety treatment below repair it silently.
@@ -346,6 +430,7 @@ namespace OpenUtau.Core.Ustx {
                 lock (this) {
                     phraseAppliedGeneration = generation;
                     renderPhrases.Clear();
+                    smartMergeOuterRanges.Clear();
                 }
                 phraseGate.MarkCompleted(generation);
                 return;
@@ -385,6 +470,17 @@ namespace OpenUtau.Core.Ustx {
                     phraseAppliedGeneration = source.Generation;
                     renderPhrases.Clear();
                     renderPhrases.AddRange(phrases);
+                    smartMergeOuterRanges.Clear();
+                    if (source.SmartMerge && source.LogicalMergeGroups != null && source.Phonemes.Length > 0) {
+                        foreach (var (start, end) in source.LogicalMergeGroups) {
+                            if (start >= end || end > source.Phonemes.Length) {
+                                continue;
+                            }
+                            int startTick = source.Phonemes[start].Position;
+                            int endTick = source.Phonemes[end - 1].End;
+                            smartMergeOuterRanges.Add((startTick, endTick));
+                        }
+                    }
                 }
             }
             if (!applied) {
@@ -445,9 +541,30 @@ namespace OpenUtau.Core.Ustx {
                 notes = new SortedSet<UNote>(notes.Select(note => note.Clone())),
                 curves = curves.Select(c => c.Clone()).ToList(),
                 maskedCurves = maskedCurves.Select(c => c.Clone()).ToList(),
+                mergeGapPhonemes = mergeGapPhonemes
+                    .Select(g => g?.Clone())
+                    .Where(g => g != null)
+                    .Cast<UMergeGapPhoneme>()
+                    .ToList(),
                 Duration = Duration,
             };
         }
+    }
+
+    /// <summary>Persisted SP/AP choice for a DiffSinger merged-phrase rest.</summary>
+    public class UMergeGapPhoneme {
+        public const string Silence = "SP";
+        public const string Breath = "AP";
+
+        /// <summary>Part-relative tick where the gap starts (previous phoneme End).</summary>
+        public int position;
+        /// <summary>"SP" or "AP".</summary>
+        public string phoneme = Silence;
+
+        public UMergeGapPhoneme Clone() => new UMergeGapPhoneme {
+            position = position,
+            phoneme = phoneme,
+        };
     }
 
     public class UWavePart : UPart {
@@ -582,7 +699,8 @@ namespace OpenUtau.Core.Ustx {
         private void UpdateDuration(UProject project) {
             double fileStartMs = project.timeAxis.TickPosToMsPos(position - skip);
             int fileEnd = project.timeAxis.MsPosToTickPos(fileStartMs + fileDurationMs);
-            duration = fileEnd - trim - position;
+            int ticks = fileEnd - trim - position;
+            duration = ticks > 0 ? ticks : GetMinDurTick(project);
         }
 
         public override void BeforeSave(UProject project, UTrack track) {

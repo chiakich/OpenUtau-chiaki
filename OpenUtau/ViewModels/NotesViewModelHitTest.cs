@@ -5,6 +5,8 @@ using Avalonia;
 using Avalonia.Media.TextFormatting;
 using OpenUtau.App.Controls;
 using OpenUtau.Core;
+using OpenUtau.Core.Editing;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
@@ -59,6 +61,14 @@ namespace OpenUtau.App.ViewModels {
         public Point point;
     }
 
+    public struct MergeGapHitInfo {
+        public bool hit;
+        public int startTick;
+        public int endTick;
+        public string phoneme;
+        public Point point;
+    }
+
     class NotesViewModelHitTest {
         private readonly NotesViewModel viewModel;
 
@@ -92,6 +102,51 @@ namespace OpenUtau.App.ViewModels {
                 break;
             }
             return result;
+        }
+
+        /// <summary>
+        /// The other voice part on the track that a click on the notes at the point is for: one with a
+        /// note there, or, outside the open part, the part the point is in. Null when the open part
+        /// takes the click, as when one of its notes, pitch points or vibrato handles is there; pitch
+        /// points can lie before the open part's start.
+        /// </summary>
+        public UVoicePart? HitTestOtherPartNote(Point point, bool pitchPointTool) {
+            var part = viewModel.Part;
+            if (part == null || HitTestNote(point).hitBody
+                || HitTestPitchPoint(point, pitchPointTool).Note != null
+                || HitTestVibrato(point).hit) {
+                return null;
+            }
+            int tick = viewModel.PointToTick(point) + part.position;
+            double tone = viewModel.PointToToneDouble(point);
+            return OtherPartAt(tick, other => other.notes.Any(note =>
+                other.position + note.position <= tick && tick <= other.position + note.End &&
+                Math.Abs(tone - note.AdjustedTone) <= 0.5));
+        }
+
+        /// <summary>As <see cref="HitTestOtherPartNote"/>, for a click on the phonemes at the point.</summary>
+        public UVoicePart? HitTestOtherPartPhoneme(Point point) {
+            var part = viewModel.Part;
+            if (part == null || !viewModel.ShowPhoneme || HitTestPhoneme(point).hit) {
+                return null;
+            }
+            int tick = viewModel.PointToTick(point) + part.position;
+            return OtherPartAt(tick, other => other.phonemes.Any(phoneme =>
+                other.position + phoneme.position <= tick && tick <= other.position + phoneme.End));
+        }
+
+        UVoicePart? OtherPartAt(int tick, Func<UVoicePart, bool> hits) {
+            // Parts later in the project are drawn on top in the parts panel, so they come first here too.
+            var others = viewModel.OtherPartsOnTrack.Reverse().ToList();
+            var hit = others.FirstOrDefault(hits);
+            if (hit != null) {
+                return hit;
+            }
+            var part = viewModel.Part!;
+            if (part.position <= tick && tick < part.End) {
+                return null;
+            }
+            return others.FirstOrDefault(other => other.position <= tick && tick < other.End);
         }
 
         public NoteHitInfo HitTestExp(Point point) {
@@ -263,6 +318,15 @@ namespace OpenUtau.App.ViewModels {
             if (note == null) {
                 return null;
             }
+            // Outside the note body (rest / lead-in / smart-merge seam): use the
+            // render-phrase curve so full-gap portamento matches Overwrite mode.
+            // note.pitch.Sample only knows the default ~40ms scoop and warps seams.
+            if (tick < note.position || tick >= note.End) {
+                var gapPitch = SamplePhrasePitchBeforeDeviation(tick);
+                if (gapPitch != null) {
+                    return gapPitch;
+                }
+            }
             double pitch = note.AdjustedTone * 100;
             pitch += note.pitch.Sample(viewModel.Project, viewModel.Part, note, tick) ?? 0;
             if (note.Next != null && note.Next.position == note.End) {
@@ -275,24 +339,80 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public double? SampleOverwritePitch(Point point) {
+            if (viewModel.Part == null) {
+                return null;
+            }
+            return SamplePhrasePitchBeforeDeviation(viewModel.PointToTick(point));
+        }
+
+        /// <summary>
+        /// Phrase pitch before PITD (notes + vibrato + bends + merge/smart-seam portamento).
+        /// Phrase body wins; overlapping SP pads split at the midpoint (same as PITD write).
+        /// </summary>
+        double? SamplePhrasePitchBeforeDeviation(double partRelTick) {
             if (viewModel.Part == null || viewModel.Part.renderPhrases.Count == 0) {
                 return null;
             }
-            double tick = viewModel.PointToTick(point);
-            double absTick = tick + viewModel.Part.position;
-
-            var phrase = viewModel.Part.renderPhrases.FirstOrDefault(p => p.end >= absTick);
-            if (phrase == null) {
-                phrase = viewModel.Part.renderPhrases.Last();
-            }
+            var phrase = FindPhraseForPitchTick(viewModel.Part, partRelTick);
             if (phrase == null || phrase.pitchesBeforeDeviation.Length == 0) {
                 return null;
             }
-            var curve = phrase.pitchesBeforeDeviation;
-            int phraseStartRel = phrase.position - viewModel.Part.position;
-            var pitchIndex = (int)Math.Round((tick - phraseStartRel + phrase.leading) / 5.0);
-            pitchIndex = Math.Clamp(pitchIndex, 0, curve.Length - 1);
-            return curve[pitchIndex];
+            int pitchStartRel = phrase.position - viewModel.Part.position - phrase.pitchLeading;
+            int pitchIndex = (int)Math.Round((partRelTick - pitchStartRel) / 5.0);
+            pitchIndex = Math.Clamp(pitchIndex, 0, phrase.pitchesBeforeDeviation.Length - 1);
+            return phrase.pitchesBeforeDeviation[pitchIndex];
+        }
+
+        /// <summary>
+        /// Which render phrase owns <paramref name="partRelTick"/> for pitch sampling /
+        /// draw-tool base pitch. Must not pick a neighbour whose trailing SP merely
+        /// overlaps this phrase's notes (that warped draw/overwrite on phrase B).
+        /// </summary>
+        internal static RenderPhrase? FindPhraseForPitchTick(UVoicePart part, double partRelTick) {
+            var phrases = part.renderPhrases;
+            if (phrases.Count == 0) {
+                return null;
+            }
+            // 1) Phone body always wins — never sample A's tail while on B's notes.
+            for (int i = 0; i < phrases.Count; i++) {
+                var p = phrases[i];
+                int bodyStart = p.position - part.position;
+                int bodyEnd = p.end - part.position;
+                if (partRelTick >= bodyStart && partRelTick < bodyEnd) {
+                    return p;
+                }
+            }
+            // 2) Head/tail SP: midpoint ownership when pads overlap (normal or smart).
+            for (int i = 0; i < phrases.Count; i++) {
+                var p = phrases[i];
+                int phraseStart = p.position - part.position;
+                int phraseEnd = p.end - part.position;
+                double pitchStart = phraseStart - p.pitchLeading;
+                double pitchEnd = phraseEnd + p.pitchTrailing;
+                if (partRelTick < pitchStart || partRelTick > pitchEnd) {
+                    continue;
+                }
+                var prev = i > 0 ? phrases[i - 1] : null;
+                var next = i + 1 < phrases.Count ? phrases[i + 1] : null;
+                if (partRelTick < phraseStart) {
+                    if (prev != null
+                        && LoadRenderedPitch.TrySpOverlapMid(prev, p, part.position, out int mid)
+                        && partRelTick < mid) {
+                        continue; // earlier phrase owns this half of the overlap
+                    }
+                    return p;
+                }
+                if (partRelTick >= phraseEnd) {
+                    if (next != null
+                        && LoadRenderedPitch.TrySpOverlapMid(p, next, part.position, out int mid)
+                        && partRelTick > mid) {
+                        continue; // later phrase owns this half
+                    }
+                    return p;
+                }
+            }
+            return phrases.FirstOrDefault(p => p.end - part.position >= partRelTick)
+                ?? phrases.LastOrDefault();
         }
 
         /// <summary>
@@ -304,17 +424,12 @@ namespace OpenUtau.App.ViewModels {
                 return null;
             }
             double tick = viewModel.PointToTick(point);
-            double absTick = tick + viewModel.Part.position;
-
-            var phrase = viewModel.Part.renderPhrases.FirstOrDefault(p => p.end >= absTick);
-            if (phrase == null && viewModel.Part.renderPhrases.Count > 0) {
-                phrase = viewModel.Part.renderPhrases.Last();
-            }
+            var phrase = FindPhraseForPitchTick(viewModel.Part, tick);
             if (phrase == null || phrase.pitches.Length == 0) {
                 return null;
             }
-            int phraseStartRel = phrase.position - viewModel.Part.position;
-            var pitchIndex = (int)Math.Round((tick - phraseStartRel + phrase.leading) / 5.0);
+            int pitchStartRel = phrase.position - viewModel.Part.position - phrase.pitchLeading;
+            var pitchIndex = (int)Math.Round((tick - pitchStartRel) / 5.0);
             pitchIndex = Math.Clamp(pitchIndex, 0, phrase.pitches.Length - 1);
             return phrase.pitches[pitchIndex];
         }
@@ -378,6 +493,42 @@ namespace OpenUtau.App.ViewModels {
             return default;
         }
 
+        public MergeGapHitInfo HitTestMergeGap(Point mousePos) {
+            var part = viewModel.Part;
+            if (part == null || !viewModel.ShowPhoneme || !Preferences.Default.DiffSingerPhonemePanelMode) {
+                return default;
+            }
+            double tagStripH = 0;
+            if (part.trackNo < viewModel.Project.tracks.Count) {
+                var track = viewModel.Project.tracks[part.trackNo];
+                if (!PhonemeUIRender.ShouldHideLangPrefixForDisplay(track)) {
+                    tagStripH = ViewConstants.PhonemeTagStripHeight;
+                }
+            }
+            double barY = tagStripH;
+            double barH = viewModel.PhonemePanelHeight;
+            if (mousePos.Y < barY || mousePos.Y > barY + barH) {
+                return default;
+            }
+            foreach (var gap in MergeGapUtil.Enumerate(part)) {
+                double xLeft = viewModel.TickToneToPoint(gap.StartTick, 0).X;
+                double xRight = viewModel.TickToneToPoint(gap.EndTick, 0).X;
+                if (xRight < xLeft + 2) {
+                    xRight = xLeft + 2;
+                }
+                if (mousePos.X >= xLeft && mousePos.X <= xRight) {
+                    return new MergeGapHitInfo {
+                        hit = true,
+                        startTick = gap.StartTick,
+                        endTick = gap.EndTick,
+                        phoneme = gap.Phoneme,
+                        point = mousePos,
+                    };
+                }
+            }
+            return default;
+        }
+
         public PhonemeHitInfo HitTestPhoneme(Point mousePos) {
             var part = viewModel.Part;
             if (part == null || !viewModel.ShowPhoneme) {
@@ -388,11 +539,19 @@ namespace OpenUtau.App.ViewModels {
             result.point = mousePos;
             double leftTick = viewModel.TickOffset - 480;
             double rightTick = leftTick + viewModel.ViewportTicks + 480;
-            foreach (var phoneme in part.phonemes) {
+            int startIndex = OpenUtau.App.Controls.PhonemeViewport.FirstIndexPossiblyVisible(part.phonemes, leftTick);
+            for (int pi = startIndex; pi < part.phonemes.Count; pi++) {
+                var phoneme = part.phonemes[pi];
                 double leftBound = timeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.preutter) - part.position;
                 double rightBound = phoneme.End;
                 var note = phoneme.Parent;
-                if (leftBound >= rightTick || rightBound <= leftTick || note.Error || note.OverlapError) {
+                if (rightBound <= leftTick) {
+                    continue;
+                }
+                if (leftBound >= rightTick) {
+                    break;
+                }
+                if (note.Error || note.OverlapError) {
                     continue;
                 }
                 Point point;
@@ -439,7 +598,7 @@ namespace OpenUtau.App.ViewModels {
                 }
                 point = viewModel.TickToneToPoint(phoneme.position, 0);
                 double xLeft = point.X;
-                // DiffSinger: use rect-based hit (10px wide strip centered on bar) within bar Y bounds for reliable grabbing
+                // DiffSinger: use rect-based hit (strip centered on bar) within bar Y bounds for reliable grabbing
                 if (Preferences.Default.DiffSingerPhonemePanelMode) {
                     double tagStripH = 0;
                     if (part.trackNo < viewModel.Project.tracks.Count) {
@@ -450,8 +609,8 @@ namespace OpenUtau.App.ViewModels {
                     }
                     double barY = tagStripH;
                     double barH = viewModel.PhonemePanelHeight;
-                    const double grabWidth = 5;
-                    var grabRect = new Rect(xLeft - grabWidth, barY, grabWidth * 2, barH);
+                    double grabHalf = OpenUtau.App.Controls.PhonemeViewport.StickGrabHalfWidth;
+                    var grabRect = new Rect(xLeft - grabHalf, barY, grabHalf * 2, barH);
                     if (grabRect.Contains(mousePos)) {
                         result.phoneme = phoneme;
                         result.hit = true;
@@ -480,13 +639,17 @@ namespace OpenUtau.App.ViewModels {
             double leftTick = viewModel.TickOffset - 480;
             double rightTick = leftTick + viewModel.ViewportTicks + 480;
             string langCode = PhonemeUIRender.getLangCode(part);
-            // TODO: Rewrite with a faster searching algorithm, such as binary search.
-            foreach (var phoneme in part.phonemes) {
+            int startIndex = OpenUtau.App.Controls.PhonemeViewport.FirstIndexPossiblyVisible(part.phonemes, leftTick);
+            for (int pi = startIndex; pi < part.phonemes.Count; pi++) {
+                var phoneme = part.phonemes[pi];
                 double leftBound = viewModel.Project.timeAxis.MsPosToTickPos(phoneme.PositionMs - phoneme.preutter) - part.position;
                 double rightBound = phoneme.End;
                 var note = phoneme.Parent;
-                if (leftBound >= rightTick || rightBound <= leftTick) {
+                if (rightBound <= leftTick) {
                     continue;
+                }
+                if (leftBound >= rightTick) {
+                    break;
                 }
                 if (note.OverlapError) {
                     continue;
@@ -505,12 +668,16 @@ namespace OpenUtau.App.ViewModels {
                     }
                     double barY = tagStripHeight;
                     double barHeight = viewModel.PhonemePanelHeight;
-                    const double leftEdgeWidth = 5;
+                    // Leave this stick's right half for grab (left edge inset), and 1px left of
+                    // the *next* stick center so the resize cursor hits the stick line itself.
+                    // The rest of the next stick's left half stays covered — avoids neighbor steals.
+                    double leftEdge = OpenUtau.App.Controls.PhonemeViewport.StickGrabHalfWidth;
+                    double nextStickLeftPx = OpenUtau.App.Controls.PhonemeViewport.StickCenterLeftCursorPx;
                     double xLeft = viewModel.TickToneToPoint(phoneme.position, 0).X;
                     double xRight = viewModel.TickToneToPoint(phoneme.End, 0).X;
-                    double w = Math.Max(0, xRight - xLeft - leftEdgeWidth);
-                    var tagRect = new Rect(xLeft + leftEdgeWidth, 0, w, tagStripHeight);
-                    var phonemeRect = new Rect(xLeft + leftEdgeWidth, barY, w, barHeight);
+                    double w = Math.Max(0, xRight - xLeft - leftEdge - nextStickLeftPx);
+                    var tagRect = new Rect(xLeft + leftEdge, 0, w, tagStripHeight);
+                    var phonemeRect = new Rect(xLeft + leftEdge, barY, w, barHeight);
                     if (tagRect.Contains(mousePos)) {
                         result.phoneme = phoneme;
                         result.hit = true;

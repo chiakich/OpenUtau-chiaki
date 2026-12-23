@@ -27,6 +27,7 @@
   <system:String x:Key="dialogs.doublevocal.step.timings">Рандомизация таймингов и варп питча...</system:String>
   <system:String x:Key="context.note.acousticretake">Ретейк акустики</system:String>
   <system:String x:Key="shortcut.context.note.acousticretake">Ретейк акустики</system:String>
+  <system:String x:Key="pianoroll.menu.notes.vibratotovpit">Привязать вибрато к VPIT</system:String>
 
   <system:String x:Key="dialogs.about.close">Закрыть</system:String>
   <system:String x:Key="dialogs.about.contributors.embedded">Показан встроенный список контрибьюторов.</system:String>
@@ -79,6 +80,24 @@
   <system:String x:Key="dialogs.importproject.timesig">Размеры такта</system:String>
   <system:String x:Key="dialogs.messagebox.openlink">Открыть страницу загрузки</system:String>
   <system:String x:Key="dialogs.messagebox.openpackages">Менеджер пакетов</system:String>
+  <system:String x:Key="dialogs.project.versionmismatch.caption">Версия формата проекта отличается</system:String>
+  <system:String x:Key="dialogs.project.versionmismatch.message">Версия формата ustx этого проекта отличается от текущей сборки OpenUtau Lunai.
+
+Версия файла: {0}
+Эта сборка: {1}
+Файл: {2}
+
+Проект открыт и приведён к текущему формату. Данные из неизвестного более нового формата могли быть проигнорированы. Сохраните проект, чтобы зафиксировать адаптированную версию.</system:String>
+  <system:String x:Key="dialogs.project.versiontoonew.caption">Несовместимая версия проекта</system:String>
+  <system:String x:Key="dialogs.project.versiontoonew.message">Этот проект сохранён в более новом формате ustx, чем поддерживает эта сборка OpenUtau Lunai.
+
+Версия проекта: {0}
+Поддерживаемая версия: {1}
+Файл: {2}
+
+Можно открыть его всё равно. Поля из более нового формата могут быть проигнорированы, часть данных может потеряться. После открытия сохраните проект, чтобы адаптировать его под эту версию.</system:String>
+  <system:String x:Key="dialogs.project.versiontoonew.openanyway">Всё равно открыть</system:String>
+  <system:String x:Key="errors.failed.opennewerproject">Проект использует более новый формат ustx, чем поддерживает эта сборка OpenUtau</system:String>
   <system:String x:Key="dialogs.reportissue.discord.description">Зайдите на сервер и опишите баг в #help. Лог можно взять через Справка → Открыть расположение логов.</system:String>
   <system:String x:Key="dialogs.reportissue.discord.open">Открыть Discord</system:String>
   <system:String x:Key="dialogs.reportissue.discord.title">Discord</system:String>
@@ -119,6 +138,14 @@
   <system:String x:Key="lunai.outdated">Устаревшая версия</system:String>
   <system:String x:Key="lunai.refresh">Обновить</system:String>
   <system:String x:Key="lunai.search">Поиск...</system:String>
+  <system:String x:Key="tracks.searchsinger">Поиск певцов</system:String>
+  <system:String x:Key="tracks.nosingermatch">Певцов не найдено</system:String>
+  <system:String x:Key="dawintegration.autoconnect">Подключать автоматически</system:String>
+  <system:String x:Key="dawintegration.autoconnect.tooltip">Подключать каждый экземпляр OpenUtau Bridge сразу, как только он появится в DAW, без открытия этого окна. Проект нужно сначала сохранить. Плагин, отключённый здесь, остаётся отключённым, пока его снова не загрузят.</system:String>
+  <system:String x:Key="dawintegration.connectall">Подключить все</system:String>
+  <system:String x:Key="dawintegration.connectall.failed">Не удалось подключить {0} плагин(ов): {1}</system:String>
+  <system:String x:Key="menu.file.exportmixdownrange">Свести выбранный диапазон в WAV</system:String>
+  <system:String x:Key="menu.file.exportwavrangeto">Экспорт WAV выбранного диапазона в...</system:String>
   <system:String x:Key="lunai.section.installed">Установленные</system:String>
   <system:String x:Key="lunai.section.notinstalled">Не установленные</system:String>
   <system:String x:Key="lunai.section.updatesavailable">Доступны обновления</system:String>
@@ -265,10 +292,23 @@
   <system:String x:Key="prefs.diffsinger.renderphraseboundaries">Показывать границы фраз рендера</system:String>
   <system:String x:Key="prefs.diffsinger.mergeoverlappingphrases">Объединять перекрывающиеся фразы DiffSinger</system:String>
   <system:String x:Key="prefs.diffsinger.mergeoverlappingphrases.hint">Если соседние фразы перекрылись бы из‑за head/tail padding DiffSinger, рендерить их одной фразой (поведение upstream). В Lunai по умолчанию выключено.</system:String>
+  <system:String x:Key="prefs.diffsinger.smartmerge">Умное объединение</system:String>
+  <system:String x:Key="prefs.diffsinger.smartmerge.hint">Самодостаточный merge: доп. пауза 0.5 с, без лимита длины, нарезка на доп-фразы ≤3 с по SP/AP с контекстом соседней фонемы и кроссфейдом на шве. Блокирует ручные настройки merge ниже.</system:String>
+  <system:String x:Key="prefs.diffsinger.smartmerge.boundaries">Показывать границы умного объединения</system:String>
+  <system:String x:Key="prefs.diffsinger.smartmerge.boundaries.hint">На пианоролле: внешняя рейка merge, пронумерованные доп-фразы и оранжевые зоны fade в конце SP/AP между ними.</system:String>
+  <system:String x:Key="prefs.diffsinger.mergegapextra">Доп. пауза для объединения (сек)</system:String>
+  <system:String x:Key="prefs.diffsinger.mergegapextra.hint">Дополнительная тишина сверх соприкосновения head/tail SP, при которой фразы всё ещё объединяются. «Только SP» — при касании/перекрытии; 0.5–1.5 с позволяют соединять фразы дальше друг от друга.</system:String>
+  <system:String x:Key="prefs.diffsinger.mergegapextra.sponly">Только SP</system:String>
+  <system:String x:Key="prefs.rendering.mergephrases.nolimit">Без лимита</system:String>
+  <system:String x:Key="phoneme.mergegap.sp">SP (тишина)</system:String>
+  <system:String x:Key="phoneme.mergegap.ap">AP (вдох)</system:String>
   <system:String x:Key="prefs.diffsinger.section.cache">Кэш</system:String>
   <system:String x:Key="prefs.diffsinger.section.debug">Отладка</system:String>
   <system:String x:Key="prefs.diffsinger.section.general">Общие</system:String>
   <system:String x:Key="prefs.diffsinger.section.pitch">Pitch и F0</system:String>
+  <system:String x:Key="prefs.diffsinger.pitchsourcesinger">Войсбанк-источник питча</system:String>
+  <system:String x:Key="prefs.diffsinger.pitchsourcesinger.hint">DiffSinger банк с моделью питча для Ctrl+Alt+Shift+R (Загрузить питч из войсбанка-источника) на любом движке трека (DiffSinger, Enunu, Voicevox, Classic). При разных словарях фонемы/алиасы подбираются похожие.</system:String>
+  <system:String x:Key="prefs.diffsinger.pitchsourcesinger.none">(Нет)</system:String>
   <system:String x:Key="prefs.diffsinger.section.quality">Качество</system:String>
   <system:String x:Key="prefs.diffsinger.section.renderquality">Качество рендера</system:String>
   <system:String x:Key="prefs.diffsinger.section.steps">Шаги рендера</system:String>
@@ -305,6 +345,11 @@
   <system:String x:Key="progress.diffsinger.loading.vocoder">загрузка vocoder…</system:String>
   <system:String x:Key="progress.diffsinger.loading.acoustic">загрузка acoustic…</system:String>
   <system:String x:Key="progress.diffsinger.loading.variance">загрузка variance…</system:String>
+  <system:String x:Key="progress.splash.starting">Запуск…</system:String>
+  <system:String x:Key="progress.splash.tools">Загрузка ресэмплеров и wavtools…</system:String>
+  <system:String x:Key="progress.splash.plugins">Загрузка плагинов…</system:String>
+  <system:String x:Key="progress.splash.audio">Инициализация звука…</system:String>
+  <system:String x:Key="progress.splash.ui">Открытие редактора…</system:String>
 
   <system:String x:Key="errors.unhandled.message">Произошла непредвиденная ошибка. Программа попытается продолжить работу. По возможности сохраните проект.</system:String>
   <system:String x:Key="errors.unhandled.fatal">Произошла критическая ошибка, OpenUtau Lunai будет закрыт. Подробности записаны в лог.</system:String>
@@ -411,6 +456,7 @@
   <system:String x:Key="tip.notes.zoomy">Alt + колёсико для вертикального масштабирования</system:String>
 
   <system:String x:Key="tracks.mixfx">Обработка трека</system:String>
+  <system:String x:Key="tracks.phonemizer.unsupported">Не поддерживаются этим исполнителем</system:String>
   <system:String x:Key="tracks.rotateselectedtracksingers">Ротация вокалистов на выбранных треках</system:String>
   <system:String x:Key="tracks.singer.applytoalltracks.tooltip">Применить ко всем выбранным трекам</system:String>
   <system:String x:Key="tracks.singer.favorite.tooltip">Добавить вокалиста в избранное</system:String>

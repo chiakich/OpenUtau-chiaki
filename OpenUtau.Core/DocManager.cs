@@ -41,6 +41,11 @@ namespace OpenUtau.Core {
 
         public TaskScheduler MainScheduler => mainScheduler;
         public Action<Action> PostOnUIThread { get; set; }
+        /// <summary>
+        /// Set by the app to run an action at the start of the next frame, so
+        /// commands validate once per frame (see <see cref="QueueValidate"/>).
+        /// </summary>
+        public Action<Action>? RequestFrame { get; set; }
 
         /// <summary>
         /// Monotonic revision of the mutable document; bumped by every
@@ -130,6 +135,11 @@ namespace OpenUtau.Core {
                 string oldBuiltin = Path.Combine(PathManager.Inst.PluginsPath, kBuiltin);
                 if (!readOnlyPluginScan && File.Exists(oldBuiltin)) {
                     File.Delete(oldBuiltin);
+                }
+                // App-bundled plugins shipped next to the executable (upstream language packs).
+                string bundledPlugins = Path.Combine(AppContext.BaseDirectory, "Plugins");
+                if (Directory.Exists(bundledPlugins)) {
+                    SearchPluginInternal(bundledPlugins, files);
                 }
                 if (Directory.Exists(PathManager.Inst.PluginsPath)) SearchPluginInternal(PathManager.Inst.PluginsPath, files);
             } catch (Exception e) {
@@ -255,6 +265,8 @@ namespace OpenUtau.Core {
         readonly Deque<UCommandGroup> redoQueue = new Deque<UCommandGroup>();
         UCommandGroup? undoGroup = null;
         public bool HasUndoGroup => undoGroup != null;
+        // Validation owed by the commands since the last frame, merged into one.
+        ValidateOptions? pendingValidate;
         UCommandGroup? savedPoint = null;
         UCommandGroup? autosavedPoint = null;
         public bool Recovered { get; set; } = false; // Flag to not overwrite backup file
@@ -280,7 +292,7 @@ namespace OpenUtau.Core {
                 }
                 string dir = untitled
                     ? PathManager.Inst.BackupsPath
-                    : Path.GetDirectoryName(Project.FilePath);
+                    : Path.GetDirectoryName(Project.FilePath) ?? string.Empty;
                 string filename = untitled
                     ? "Untitled"
                     : Path.GetFileNameWithoutExtension(Project.FilePath);
@@ -296,39 +308,123 @@ namespace OpenUtau.Core {
         // Every validate path: rebuild derived data, release unused singers,
         // mark the render projections stale.
         private void ValidateAndRefresh() {
+            // A full validate covers anything pending.
+            pendingValidate = null;
             Project.ValidateFull();
             SingerManager.Inst.ReleaseSingersNotInUse(Project);
             RenderView.Inst.InvalidateAll();
         }
 
-        public void AutoSave() {
-            if (Project == null) {
-                return;
+        private static readonly string[] RecoverySuffixes = ["-autosave", "-backup"];
+
+        private string GetAutosavePath() {
+            if (string.IsNullOrEmpty(Project.FilePath)) {
+                Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+                return Path.Join(PathManager.Inst.BackupsPath, "Untitled-autosave.ustx");
             }
-            if (Util.Headless.ReadOnlyUserData) { return; } // Fork: tests and the cli write nothing by themselves.
+            string dir = Path.GetDirectoryName(Project.FilePath) ?? string.Empty;
+            string filename = Path.GetFileNameWithoutExtension(Project.FilePath);
+            // Editing an autosave/backup itself: write back to that file rather than nesting suffixes.
+            return RecoverySuffixes.Any(suffix => filename.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                ? Project.FilePath
+                : Path.Join(dir, filename + "-autosave.ustx");
+        }
+
+        public static bool IsAutoSaveFile(string filePath) {
+            if (string.IsNullOrEmpty(filePath)) {
+                return false;
+            }
+            string fileName = Path.GetFileName(filePath);
+            return RecoverySuffixes.Any(suffix => fileName.EndsWith(suffix + ".ustx", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Deletes the sidecar autosave for <paramref name="filePath"/>. Returns false if that path is itself the autosave.</summary>
+        public bool DeleteAutoSave(string filePath) {
+            try {
+                string backup = GetAutosavePath();
+                if (filePath.Equals(backup, StringComparison.OrdinalIgnoreCase)) {
+                    return false;
+                }
+                if (!File.Exists(backup)) {
+                    return true;
+                }
+                Log.Information($"Deleting autosave {backup}.");
+                File.Delete(backup);
+                Log.Information($"Deleted autosave {backup}.");
+            } catch (Exception e) {
+                Log.Error(e, "Autosave could not be deleted.");
+            }
+            return true;
+        }
+
+        volatile int autosaveInFlight;
+
+        /// <returns>true if a file was written/scheduled; false on failure; null if disabled or nothing to save.</returns>
+        public bool? AutoSave() {
+            if (Project == null) {
+                return null;
+            }
+            if (!Preferences.Default.AutosaveEnabled) {
+                return null;
+            }
+            if (Util.Headless.ReadOnlyUserData) { return null; } // Fork: tests and the cli write nothing by themselves.
             if (undoQueue.LastOrDefault() == autosavedPoint) {
                 Log.Information("Autosave skipped.");
-                return;
+                return null;
+            }
+            if (Interlocked.CompareExchange(ref autosaveInFlight, 1, 0) != 0) {
+                return null;
             }
             try {
-                bool untitled = string.IsNullOrEmpty(Project.FilePath);
-                if (untitled) {
-                    Directory.CreateDirectory(PathManager.Inst.BackupsPath);
-                }
-                string dir = untitled
-                    ? PathManager.Inst.BackupsPath
-                    : Path.GetDirectoryName(Project.FilePath);
-                string filename = untitled
-                    ? "Untitled"
-                    : Path.GetFileNameWithoutExtension(Project.FilePath);
-
-                string backup = Path.Join(dir, filename + "-autosave.ustx");
-                Log.Information($"Autosave {backup}.");
-                Format.Ustx.AutoSave(backup, Project);
-                Log.Information($"Autosaved {backup}.");
-                autosavedPoint = undoQueue.LastOrDefault();
+                string backup = GetAutosavePath();
+                var project = Project;
+                var undoPoint = undoQueue.LastOrDefault();
+                Log.Information("Autosave {Backup}.", backup);
+                // Serialize under Project lock off the UI thread; disk write stays off UI too.
+                Task.Run(() => {
+                    try {
+                        string yaml;
+                        lock (project) {
+                            project.ustxVersion = Format.Ustx.kUstxVersion;
+                            project.BeforeSave();
+                            yaml = Yaml.DefaultSerializer.Serialize(project);
+                            project.AfterSave();
+                        }
+                        string tempPath = backup + ".tmp";
+                        File.WriteAllText(tempPath, yaml, System.Text.Encoding.UTF8);
+                        File.Move(tempPath, backup, true);
+                        if (backup != project.FilePath) {
+                            Preferences.Default.RecoveryPath = backup;
+                            Preferences.Save();
+                        }
+                        void FinishOk() {
+                            autosavedPoint = undoPoint;
+                            if (backup == Project?.FilePath) {
+                                savedPoint = autosavedPoint;
+                                Project.Saved = true;
+                            }
+                            Interlocked.Exchange(ref autosaveInFlight, 0);
+                            Log.Information("Autosaved {Backup}.", backup);
+                        }
+                        if (PostOnUIThread != null) {
+                            PostOnUIThread(FinishOk);
+                        } else {
+                            FinishOk();
+                        }
+                    } catch (Exception e) {
+                        Log.Error(e, "Autosave failed.");
+                        if (PostOnUIThread != null) {
+                            PostOnUIThread(() => Interlocked.Exchange(ref autosaveInFlight, 0));
+                        } else {
+                            Interlocked.Exchange(ref autosaveInFlight, 0);
+                        }
+                    }
+                });
+                return true;
             } catch (Exception e) {
+                Interlocked.Exchange(ref autosaveInFlight, 0);
                 Log.Error(e, "Autosave failed.");
+                return false;
             }
         }
 
@@ -356,10 +452,21 @@ namespace OpenUtau.Core {
                         Format.Ustx.Save(saveProjectNotif.Path, Project);
                     }
                 } else if (cmd is LoadProjectNotification notification) {
+                    if (Preferences.Default.DeleteAutoSaveOnClose) {
+                        string previousPath = Project?.FilePath ?? string.Empty;
+                        if (!string.IsNullOrWhiteSpace(previousPath)) {
+                            if (!DeleteAutoSave(previousPath)) {
+                                Log.Warning("Project edited is autosaved file, preserving.");
+                            }
+                        } else {
+                            Log.Warning("Project filepath is empty, preserving autosave file.");
+                        }
+                    }
                     PhraseWaveformCache.Clear();
                     undoQueue.Clear();
                     redoQueue.Clear();
                     undoGroup = null;
+                    pendingValidate = null;
                     savedPoint = null;
                     autosavedPoint = null;
                     Project = notification.project;
@@ -420,19 +527,110 @@ namespace OpenUtau.Core {
                 Log.Error($"No active UndoGroup {cmd}");
                 return;
             }
+            if (cmd is ChangeNoteLyricCommand lyricCommand) {
+                HoldPhonemesForLyrics(lyricCommand);
+            }
             undoGroup.Commands.Add(cmd);
             lock (Project) {
                 cmd.Execute();
             }
             if (!cmd.Silent) {
-                Log.Information($"ExecuteCmd {cmd}");
+                // A drag runs one command per pointer move; EndUndoGroup logs the
+                // group once at Information level.
+                Log.Debug("ExecuteCmd {Command}", cmd);
             }
             Publish(cmd);
             if (!undoGroup.DeferValidate) {
                 Pipeline.DocumentSnapshotStore.Inst.Invalidate(cmd.Impact);
-                Project.Validate(cmd.ValidateOptions);
+                QueueValidate(cmd.ValidateOptions);
                 ScheduleRealCurveRefresh(cmd);
             }
+        }
+
+        /// <summary>
+        /// The commands of a group in order of first appearance, with repeats
+        /// counted, e.g. "Move 1 notes x85, Change 1 notes duration x3".
+        /// </summary>
+        static string DescribeCommands(List<UCommand> commands) {
+            var counts = new Dictionary<string, int>();
+            var order = new List<string>();
+            foreach (var cmd in commands) {
+                string name = cmd.ToString() ?? cmd.GetType().Name;
+                if (counts.TryGetValue(name, out int n)) {
+                    counts[name] = n + 1;
+                } else {
+                    counts[name] = 1;
+                    order.Add(name);
+                }
+            }
+            return string.Join(", ", order.Select(name => counts[name] > 1 ? $"{name} x{counts[name]}" : name));
+        }
+
+        /// <summary>
+        /// Validates after a command at the start of the next frame, together with
+        /// any other commands before it. A drag runs a command on every pointer move,
+        /// often faster than the screen refreshes, and validating costs far more than
+        /// the command itself, so validating once per frame keeps the UI responsive.
+        /// </summary>
+        void QueueValidate(ValidateOptions options) {
+            if (RequestFrame == null) {
+                Project.Validate(options);
+                return;
+            }
+            if (pendingValidate is ValidateOptions pending) {
+                pendingValidate = Merge(pending, options);
+            } else {
+                pendingValidate = options;
+                RequestFrame(FlushValidation);
+            }
+        }
+
+        /// <summary>Runs the validation owed by queued commands, if any.</summary>
+        public void FlushValidation() {
+            if (pendingValidate is ValidateOptions options) {
+                pendingValidate = null;
+                Project.Validate(options);
+            }
+        }
+
+        /// <summary>Validation that covers both: skip a step only if both skip it.</summary>
+        static ValidateOptions Merge(ValidateOptions a, ValidateOptions b) {
+            return new ValidateOptions {
+                SkipTiming = a.SkipTiming && b.SkipTiming,
+                Part = a.Part == b.Part ? a.Part : null,
+                SkipPhonemizer = a.SkipPhonemizer && b.SkipPhonemizer,
+                SkipPhoneme = a.SkipPhoneme && b.SkipPhoneme,
+            };
+        }
+
+        // Phoneme pins started for lyric changes in the open undo group, released when it ends.
+        readonly List<PinPhonemesCommand> lyricPins = new List<PinPhonemesCommand>();
+
+        /// <summary>
+        /// With phoneme timing kept, a lyric change holds the phonemes of the other notes of its
+        /// part where they are, in the open undo group: the phonemizer only places the phonemes of
+        /// the notes whose lyrics change. Lyric changes come from many places (the lyric box, the
+        /// lyrics dialogs, batch edits), so they are caught here rather than at each of them.
+        /// </summary>
+        void HoldPhonemesForLyrics(ChangeNoteLyricCommand command) {
+            if (!Preferences.Default.KeepPhonemeTiming) {
+                return;
+            }
+            // The phonemes of a note and the notes extending it belong to the note.
+            var changed = command.ChangedNotes().Select(note => note.Extends ?? note).ToHashSet();
+            if (changed.Count == 0) {
+                return;
+            }
+            var part = command.Part;
+            if (part.phonemePins is { Released: false, Owner: PinPhonemesCommand holding }) {
+                // An edit already holds the phonemes, as merging notes or an earlier lyric change
+                // in a batch: let the changed notes' phonemes go.
+                holding.Unpin(changed);
+                return;
+            }
+            var pin = new PinPhonemesCommand(part, part.notes.Where(note => !changed.Contains(note)));
+            ExecuteCmd(pin);
+            lyricPins.Add(pin);
         }
 
         void InvalidateGroup(IEnumerable<UCommand> commands) {
@@ -467,7 +665,7 @@ namespace OpenUtau.Core {
                 EndUndoGroup();
             }
             undoGroup = new UCommandGroup(nameKey, deferValidate);
-            Log.Information("undoGroup started");
+            Log.Debug("undoGroup started");
         }
 
         public void EndUndoGroup() {
@@ -475,6 +673,7 @@ namespace OpenUtau.Core {
                 Log.Error("No active undoGroup to end.");
                 return;
             }
+            FlushValidation();
             bool deferred = undoGroup.DeferValidate;
             UPart? deferredPart = null;
             if (deferred && undoGroup.Commands.Count > 0) {
@@ -500,10 +699,16 @@ namespace OpenUtau.Core {
                 InvalidateGroup(undoGroup.Commands);
                 ValidateAndRefresh();
             }
+            if (undoGroup.Commands.Count > 0) {
+                Log.Information("Undo group {Name}: {Commands}", undoGroup.NameKey, DescribeCommands(undoGroup.Commands));
+            }
             undoGroup.Merge();
             ScheduleRealCurveRefresh(undoGroup.Commands);
             undoGroup = null;
-            Log.Information("undoGroup ended");
+            foreach (var pin in lyricPins) {
+                pin.Release();
+            }
+            lyricPins.Clear();
             if (deferred) {
                 // Per-command Exp→NotesRefresh was suppressed while DeferValidate
                 // was set; fire one refresh for the piano roll now.
@@ -523,6 +728,7 @@ namespace OpenUtau.Core {
                 Log.Error("No active undoGroup to rollback.");
                 return;
             }
+            pendingValidate = null;
             BumpRevision();
             InvalidateGroup(undoGroup.Commands);
             for (int i = undoGroup.Commands.Count - 1; i >= 0; i--) {
@@ -537,6 +743,7 @@ namespace OpenUtau.Core {
         }
 
         public void Undo() {
+            FlushValidation();
             if (undoQueue.Count == 0) {
                 return;
             }
@@ -557,6 +764,7 @@ namespace OpenUtau.Core {
         }
 
         public void Redo() {
+            FlushValidation();
             if (redoQueue.Count == 0) {
                 return;
             }
@@ -619,10 +827,14 @@ namespace OpenUtau.Core {
         }
 
         private void Publish(UCommand cmd, bool isUndo = false) {
+            // Snapshot under lock, notify outside — avoids holding lockObj during UI work
+            // and reduces re-entrancy stalls when a subscriber calls Add/RemoveSubscriber.
+            ICmdSubscriber[] snapshot;
             lock (lockObj) {
-                foreach (var sub in subscribers) {
-                    sub.OnNext(cmd, isUndo);
-                }
+                snapshot = subscribers.ToArray();
+            }
+            foreach (var sub in snapshot) {
+                sub.OnNext(cmd, isUndo);
             }
         }
 

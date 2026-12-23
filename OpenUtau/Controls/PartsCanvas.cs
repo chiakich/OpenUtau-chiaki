@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
@@ -81,6 +82,7 @@ namespace OpenUtau.App.Controls {
                     foreach (var control in partControls.Values) {
                         control.InvalidateVisual();
                     }
+                    InvalidatePartViewport();
                 }
             }
         }
@@ -112,11 +114,18 @@ namespace OpenUtau.App.Controls {
 
         Dictionary<UPart, PartControl> partControls = new Dictionary<UPart, PartControl>();
 
+        readonly PianoRollViewportIndicator viewportIndicator;
+
         public PartsCanvas() {
+            viewportIndicator = new PianoRollViewportIndicator(this);
+            Children.Add(viewportIndicator);
+            // Parts move and resize through layout, which moves the piano roll's view with its part.
+            LayoutUpdated += (_, _) => viewportIndicator.InvalidateVisual();
             MessageBus.Current.Listen<TracksRefreshEvent>()
                 .Subscribe(_ => {
                     foreach (var (part, control) in partControls) {
                         control.SetPosition();
+                        // Parts can now overlap others than before.
                         control.InvalidateVisual();
                     }
                 });
@@ -130,6 +139,8 @@ namespace OpenUtau.App.Controls {
             MessageBus.Current.Listen<PartRefreshEvent>()
                 .Subscribe(e => {
                     if (partControls.TryGetValue(e.part, out var control)) {
+                        // The parts it overlapped; Refersh redraws those it overlaps now.
+                        InvalidateOverlapping(control.DrawnSpan);
                         control.SetSize();
                         control.SetPosition();
                         control.Refersh();
@@ -138,7 +149,7 @@ namespace OpenUtau.App.Controls {
             MessageBus.Current.Listen<PartRedrawEvent>()
                 .Subscribe(e => {
                     if (partControls.TryGetValue(e.part, out var control)) {
-                        control.InvalidateVisual();
+                        control.Redraw();
                     }
                 });
             MessageBus.Current.Listen<TimeAxisChangedEvent>()
@@ -156,8 +167,55 @@ namespace OpenUtau.App.Controls {
                 });
         }
 
+        protected override Size ArrangeOverride(Size finalSize) {
+            var size = base.ArrangeOverride(finalSize);
+            viewportIndicator.Arrange(new Rect(finalSize));
+            return size;
+        }
+
+        /// <summary>
+        /// The part controls in the order they are drawn: by z-index, which puts selected parts on
+        /// top, then in the order they were added. A later one covers an earlier one.
+        /// </summary>
+        internal IEnumerable<PartControl> PartsInDrawnOrder() => Children.OfType<PartControl>()
+            .Select((control, index) => (control, index))
+            .OrderBy(p => p.control.ZIndex)
+            .ThenBy(p => p.index)
+            .Select(p => p.control);
+
+        /// <summary>The parts drawn under a part that overlap it, bottom first.</summary>
+        internal IEnumerable<PartControl> PartsUnder(PartControl top) {
+            foreach (var control in PartsInDrawnOrder()) {
+                if (control == top) {
+                    yield break;
+                }
+                if (Overlaps(control.DrawnSpan, top.DrawnSpan)) {
+                    yield return control;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Redraws the parts overlapping a span of a track, as the part there changed: a part draws
+        /// the parts under it where they overlap.
+        /// </summary>
+        internal void InvalidateOverlapping((int trackNo, int start, int end) span) {
+            foreach (var control in partControls.Values) {
+                if (Overlaps(control.DrawnSpan, span)) {
+                    control.InvalidateVisual();
+                }
+            }
+        }
+
+        static bool Overlaps((int trackNo, int start, int end) a, (int trackNo, int start, int end) b) =>
+            a.trackNo == b.trackNo && a.start < b.end && b.start < a.end;
+
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
             base.OnPropertyChanged(change);
+            if (change.Property == TickWidthProperty || change.Property == TrackHeightProperty
+                || change.Property == TickOffsetProperty || change.Property == TrackOffsetProperty) {
+                InvalidatePartViewport();
+            }
             if (change.Property == ItemsProperty) {
                 if (change.OldValue != null && change.OldValue is ObservableCollection<UPart> oldCol) {
                     oldCol.CollectionChanged -= Items_CollectionChanged;
@@ -200,6 +258,7 @@ namespace OpenUtau.App.Controls {
             var control = new PartControl(part, this);
             Children.Add(control);
             partControls.Add(part, control);
+            InvalidateOverlapping(control.DrawnSpan);
         }
 
         void Remove(UPart part) {
@@ -207,6 +266,8 @@ namespace OpenUtau.App.Controls {
             control.Dispose();
             partControls.Remove(part);
             Children.Remove(control);
+            // The parts above it drew it where they overlapped it.
+            InvalidateOverlapping(control.DrawnSpan);
         }
 
         public void HandlePhraseRenderStateEvent(UVoicePart part, int startTick, int endTick, bool rendered) {
@@ -231,7 +292,7 @@ namespace OpenUtau.App.Controls {
             foreach (var control in partControls) {
                 if (control.Key.Equals(part)) {
                     if (control.Value.RebuildPhraseBlocks(part)) {
-                        control.Value.InvalidateVisual();
+                        control.Value.Redraw();
                     }
                     return;
                 }
@@ -270,9 +331,98 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        void InvalidatePartViewport() {
-            if (_pianoRollOpenPart != null && partControls.TryGetValue(_pianoRollOpenPart, out var control)) {
-                control.InvalidateVisual();
+        void InvalidatePartViewport() => viewportIndicator.InvalidateVisual();
+
+        /// <summary>
+        /// Where the piano roll's view is, on the row of its open part, in this canvas's coordinates.
+        /// The piano roll scrolls over the whole track, so this can go past the open part.
+        /// </summary>
+        public Rect? PianoRollViewportRect() {
+            if (_pianoRollOpenPart is not UVoicePart part || _pianoRollViewViewportTicks <= 0
+                || !partControls.ContainsKey(part)) {
+                return null;
+            }
+            const double inset = 1;
+            double left = (part.position + _pianoRollViewTickOffset - TickOffset) * TickWidth;
+            double width = _pianoRollViewViewportTicks * TickWidth;
+            double top = (part.trackNo - TrackOffset) * TrackHeight;
+            if (width <= 1) {
+                return null;
+            }
+            return new Rect(left, top + inset, width, Math.Max(0, TrackHeight - 2 * inset));
+        }
+
+        /// <summary>
+        /// Whether a point, in this canvas's coordinates, is on the piano roll's view overlay.
+        /// Lunai hits the whole frame, not only a drag grip. Part edges (resize) and wave fade
+        /// handles win over the overlay so the white viewport frame does not steal those grabs.
+        /// </summary>
+        public bool HitPianoRollViewport(Point point) {
+            return PianoRollViewportRect() is Rect viewport
+                && viewport.Contains(point)
+                && !IsPartEdgeOrFadeHandle(point);
+        }
+
+        /// <summary>Shows the overlay as hovered while the pointer is over the piano roll's view.</summary>
+        public void HoverPianoRollViewport(Point? point) {
+            bool hovered = point is Point p && HitPianoRollViewport(p);
+            if (viewportIndicator.Hovered != hovered) {
+                viewportIndicator.Hovered = hovered;
+                viewportIndicator.InvalidateVisual();
+            }
+        }
+
+        bool IsPartEdgeOrFadeHandle(Point point) {
+            foreach (var partControl in partControls.Values) {
+                var bounds = partControl.Bounds;
+                if (!partControl.IsVisible
+                    || point.Y < bounds.Top || point.Y >= bounds.Bottom
+                    || point.X < bounds.Left || point.X > bounds.Right) {
+                    continue;
+                }
+                if (point.X < bounds.Left + ViewConstants.ResizeMargin
+                    || point.X > bounds.Right - ViewConstants.ResizeMargin) {
+                    return true;
+                }
+                if (partControl.part is UWavePart && point.Y < bounds.Top + 6) {
+                    double fadeIn = bounds.Left + partControl.FadeIn;
+                    if (fadeIn < point.X && point.X < fadeIn + 6) {
+                        return true;
+                    }
+                    double fadeOut = bounds.Left + partControl.FadeOut;
+                    if (fadeOut - 6 < point.X && point.X < fadeOut) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Draws the piano roll's view over the parts, across the parts it spans. Lets the pointer
+        /// through; the canvas hit tests the frame.
+        /// </summary>
+        class PianoRollViewportIndicator : Control {
+            static readonly IBrush Fill = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
+            static readonly IPen Border = new Pen(Brushes.White, 2);
+            // Keeps the white border visible where the view spans the track background between parts.
+            static readonly IPen Outline = new Pen(new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), 4);
+            readonly PartsCanvas canvas;
+            public bool Hovered;
+
+            public PianoRollViewportIndicator(PartsCanvas canvas) {
+                this.canvas = canvas;
+                IsHitTestVisible = false;
+                ZIndex = int.MaxValue;
+            }
+
+            public override void Render(DrawingContext context) {
+                if (canvas.PianoRollViewportRect() is not Rect viewport) {
+                    return;
+                }
+                var shape = new RoundedRect(viewport, new CornerRadius(3));
+                context.DrawRectangle(null, Outline, shape);
+                context.DrawRectangle(Fill, Border, shape);
             }
         }
     }
