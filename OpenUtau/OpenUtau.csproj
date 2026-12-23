@@ -71,9 +71,11 @@
     <ProjectReference Include="..\OpenUtau.Plugin.Builtin\OpenUtau.Plugin.Builtin.csproj" />
     <!-- Build bundled language phonemizer plugins; DLLs are copied into output Plugins/. -->
     <ProjectReference Include="..\OpenUtau.Plugin.Arabic\OpenUtau.Plugin.Arabic.csproj">
+      <OutputItemType>BundledPhonemizerPlugin</OutputItemType>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
     <ProjectReference Include="..\OpenUtau.Plugin.Icelandic\OpenUtau.Plugin.Icelandic.csproj">
+      <OutputItemType>BundledPhonemizerPlugin</OutputItemType>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
   </ItemGroup>
@@ -85,20 +87,13 @@
     <!-- Prebuilt Polish DiffSinger phonemizer (+ readme). Arabic/Icelandic DLLs added by CopyBundledPhonemizerPlugins. -->
     <None Include="Plugins\**\*" CopyToOutputDirectory="PreserveNewest" Link="Plugins\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
-  <Target Name="CopyBundledPhonemizerPlugins" AfterTargets="Build">
-    <ItemGroup>
-      <_BundledPhonemizerDll Include="..\OpenUtau.Plugin.Arabic\bin\$(Configuration)\net10.0\OpenUtau.Plugin.Arabic.dll" Condition="Exists('..\OpenUtau.Plugin.Arabic\bin\$(Configuration)\net10.0\OpenUtau.Plugin.Arabic.dll')" />
-      <_BundledPhonemizerDll Include="..\OpenUtau.Plugin.Icelandic\bin\$(Configuration)\net10.0\OpenUtau.Plugin.Icelandic.dll" Condition="Exists('..\OpenUtau.Plugin.Icelandic\bin\$(Configuration)\net10.0\OpenUtau.Plugin.Icelandic.dll')" />
-    </ItemGroup>
-    <MakeDir Directories="$(OutputPath)Plugins" />
-    <Copy SourceFiles="@(_BundledPhonemizerDll)" DestinationFolder="$(OutputPath)Plugins" SkipUnchangedFiles="true" Condition="'@(_BundledPhonemizerDll)' != ''" />
+  <!-- Paths come from the project references: macOS packaging overrides OutputPath for every project. -->
+  <Target Name="CopyBundledPhonemizerPlugins" AfterTargets="Build" DependsOnTargets="ResolveProjectReferences">
+    <Copy SourceFiles="@(BundledPhonemizerPlugin)" DestinationFolder="$(OutputPath)Plugins" SkipUnchangedFiles="true" />
   </Target>
-  <!-- The copy above only reaches the build output; releases are made from the publish output. -->
-  <Target Name="PublishBundledPhonemizerPlugins" BeforeTargets="ComputeResolvedFilesToPublishList">
+  <Target Name="PublishBundledPhonemizerPlugins" BeforeTargets="ComputeResolvedFilesToPublishList" DependsOnTargets="ResolveProjectReferences">
     <ItemGroup>
-      <_PublishPhonemizerDll Include="..\OpenUtau.Plugin.Arabic\bin\$(Configuration)\net10.0\OpenUtau.Plugin.Arabic.dll" />
-      <_PublishPhonemizerDll Include="..\OpenUtau.Plugin.Icelandic\bin\$(Configuration)\net10.0\OpenUtau.Plugin.Icelandic.dll" />
-      <ResolvedFileToPublish Include="@(_PublishPhonemizerDll)" RelativePath="Plugins\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+      <ResolvedFileToPublish Include="@(BundledPhonemizerPlugin)" RelativePath="Plugins\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
   <ItemGroup Condition="'$(Configuration)'=='DEBUG'">
